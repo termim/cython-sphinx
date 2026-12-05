@@ -1,0 +1,51 @@
+# Cython Sphinx Plugin
+
+> Document Cython declarations in Sphinx without importing them for discovery.
+
+The extension reads Cython source through Cython's compiler parser and exposes
+declarations through an `autocython` directive and the `cython` cross-reference
+domain. Keep Sphinx autodoc for importable Python APIs and use this extension for
+declarations that runtime introspection cannot show.
+
+## Quick Start
+
+Requires Python 3.11 or later. From a project checkout, install the extension:
+
+```bash
+python -m pip install .
+```
+
+Enable the extension in `conf.py` and configure the directory containing your
+Cython modules; see [Getting Started](docs/getting-started.md) for a complete
+configuration example.
+
+Then add a directive to an `.rst` page:
+
+```rst
+.. autocython:: demo
+```
+
+For example, `../src/demo.pxd` can declare `cpdef int add(int left, int right)`.
+The extension documents that declaration without importing `demo`.
+
+## Features
+
+- Uses `.pxd` declarations as the API when matching `.pyx` implementations exist.
+- Documents Cython functions, extension types, and fields with stable cross-references.
+- Filters underscore-prefixed and `extern` declarations by default; opt in per directive.
+- Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
+
+## Documentation
+
+| Guide | Description |
+|-------|-------------|
+| [Getting Started](docs/getting-started.md) | Install and configure a first Sphinx project |
+| [Configuration](docs/configuration.md) | Source roots, include paths, and source selection |
+| [Using autocython](docs/using-autocython.md) | Declarations, visibility, and autodoc coexistence |
+| [Diagnostics](docs/diagnostics.md) | Parser messages, cross-references, and rebuilds |
+| [Testing](docs/testing.md) | Run tests and build package distributions |
+
+## License
+
+No license file is currently included. Confirm the project's licensing before
+redistributing it.

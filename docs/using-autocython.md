@@ -1,0 +1,70 @@
+[← Previous Page](configuration.md) · [Back to README](../README.md) · [Next Page →](diagnostics.md)
+
+# Using `autocython`
+
+## Supported Declarations
+
+The parser-backed directive documents Cython `cdef` and `cpdef` functions,
+extension types, and their fields. It reads source declarations; it does not
+import the module or perform full Cython compilation and semantic analysis.
+
+```rst
+.. autocython:: package.geometry
+```
+
+This emits all eligible declarations from the resolved source. Use `:members:`
+to select comma-separated names; a selected extension type includes its
+documentable members. `*` selects all declarations:
+
+```rst
+.. autocython:: package.geometry
+   :members: distance, Point
+```
+
+## Visibility
+
+By default, underscore-prefixed names and declarations marked `extern` are
+excluded. The two options are independent:
+
+```rst
+.. autocython:: package.geometry
+   :private-members:
+   :extern-members:
+```
+
+Use only the option needed for a page. Enabling one does not enable the other.
+
+## Cross-References
+
+The `cython` domain provides function, type, and field targets. Link to fully
+qualified names with these roles:
+
+```rst
+See :cython:func:`package.geometry.distance`,
+:cython:type:`package.geometry.Point`, and
+:cython:field:`package.geometry.Point.x`.
+```
+
+Duplicate targets and unresolved or ambiguous references produce Sphinx
+warnings.
+
+## Use with Sphinx autodoc
+
+Keep autodoc for Python objects that can be imported. Add `autocython` for the
+Cython declaration surface; the two directives may document the same module:
+
+```rst
+.. automodule:: package.geometry
+   :members:
+
+.. autocython:: package.geometry
+```
+
+`automodule` documents the runtime-visible Python API. `autocython` reads the
+configured `.pxd`/`.pyx` sources and does not replace or customize autodoc.
+
+## See Also
+
+- [Getting Started](getting-started.md) — install and enable the extension
+- [Configuration](configuration.md) — source roots and cimport include paths
+- [Diagnostics](diagnostics.md) — warnings, errors, and incremental rebuilds

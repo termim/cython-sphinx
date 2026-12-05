@@ -26,7 +26,9 @@ src/
     ├── cython_core/   # Cython compiler adapter and declaration models
     ├── services/      # Cython source-resolution services
     └── sphinx/        # Sphinx extension registration and integration
+docs/                  # User guides for installation and Cython documentation
 tests/                 # Parser, Sphinx integration, and package-build tests
+README.md              # Project landing page
 AGENTS.md             # This project map
 ```
 
@@ -48,8 +50,12 @@ AGENTS.md             # This project map
 
 | Document | Path | Description |
 |----------|------|-------------|
-| Project description | `.ai-factory/DESCRIPTION.md` | Project scope and requirements |
-| Architecture | `.ai-factory/ARCHITECTURE.md` | Architecture guidelines |
+| README | `README.md` | Project landing page |
+| Getting Started | `docs/getting-started.md` | Installation and first Sphinx setup |
+| Configuration | `docs/configuration.md` | Source roots and include paths |
+| Using autocython | `docs/using-autocython.md` | Declarations, visibility, and autodoc |
+| Diagnostics | `docs/diagnostics.md` | Parser messages and incremental rebuilds |
+| Testing | `docs/testing.md` | Test and package-build commands |
 
 ## AI Context Files
 
