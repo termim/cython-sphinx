@@ -40,45 +40,60 @@ def parse_module_sources(
     compiler_include_dirs = tuple(
         dict.fromkeys((sources.source_root, *include_dirs))
     )
-    parsed_files = []
+    source_paths = tuple(
+        path for path in (sources.pxd_path, sources.pyx_path) if path is not None
+    )
+    parsed_files: dict[Path, _ParsedFile] = {}
     raw_diagnostics: list[str] = []
     diagnostics: list[ParseDiagnostic] = []
     stage_metadata: list[ParseStageMetadata] = []
 
-    if sources.pxd_path is not None:
-        parsed = _parse_file(
-            sources.pxd_path,
-            sources.module_name,
-            compiler_include_dirs,
-        )
-        parsed_files.append(parsed)
+    for source_path in source_paths:
+        try:
+            if not source_path.is_file():
+                raise FileNotFoundError(
+                    f"Cython source file does not exist: {source_path}"
+                )
+            parsed = _parse_file(
+                source_path,
+                sources.module_name,
+                compiler_include_dirs,
+            )
+        except (OSError, UnicodeError) as error:
+            diagnostic = _source_read_diagnostic(source_path, error)
+            diagnostics.append(diagnostic)
+            raw_diagnostics.append(diagnostic.raw_message)
+            continue
 
-    if sources.pyx_path is not None:
-        parsed = _parse_file(
-            sources.pyx_path,
-            sources.module_name,
-            compiler_include_dirs,
-        )
-        parsed_files.append(parsed)
-
-    for parsed in parsed_files:
+        parsed_files[source_path] = parsed
         raw_diagnostics.append(parsed.raw_diagnostics)
         diagnostics.extend(parsed.diagnostics)
         stage_metadata.append(parsed.stage_metadata)
 
     if sources.pxd_path is not None and sources.pyx_path is not None:
-        declarations, merge_diagnostics = _merge_implementation_declarations(
-            parsed_files[0].declarations,
-            parsed_files[1].declarations,
-            sources.pyx_path,
-        )
-        diagnostics.extend(merge_diagnostics)
+        api = parsed_files.get(sources.pxd_path)
+        implementation = parsed_files.get(sources.pyx_path)
+        if api is not None and implementation is not None:
+            declarations, merge_diagnostics = _merge_implementation_declarations(
+                api.declarations,
+                implementation.declarations,
+                sources.pyx_path,
+            )
+            diagnostics.extend(merge_diagnostics)
+        elif api is not None:
+            declarations = list(api.declarations)
+        elif implementation is not None:
+            declarations = list(implementation.declarations)
+        else:
+            declarations = []
     else:
-        declarations = parsed_files[0].declarations
+        source_path = sources.pxd_path or sources.pyx_path
+        parsed = parsed_files.get(source_path) if source_path is not None else None
+        declarations = list(parsed.declarations) if parsed is not None else []
 
     counts = _count_declarations(declarations)
-    source_files = {sources.pxd_path, sources.pyx_path}
-    for parsed in parsed_files:
+    source_files = set(source_paths)
+    for parsed in parsed_files.values():
         source_files.update(parsed.source_files)
 
     return ModuleParseResult(
@@ -87,7 +102,7 @@ def parse_module_sources(
         diagnostics=tuple(diagnostics),
         stages=tuple(stage_metadata),
         declaration_counts=counts,
-        source_files=tuple(sorted(path for path in source_files if path is not None)),
+        source_files=tuple(sorted(source_files)),
         raw_diagnostics="\n".join(text for text in raw_diagnostics if text),
     )
 
@@ -99,6 +114,20 @@ class _ParsedFile:
     stage_metadata: ParseStageMetadata
     source_files: tuple[Path, ...]
     raw_diagnostics: str
+
+
+def _source_read_diagnostic(
+    source_path: Path, error: OSError | UnicodeError
+) -> ParseDiagnostic:
+    return ParseDiagnostic(
+        code="cython-source-read-error",
+        severity="error",
+        message=f"Unable to read Cython source {source_path}: {error}",
+        source_path=source_path,
+        line=None,
+        column=None,
+        raw_message=str(error),
+    )
 
 
 def _parse_file(
@@ -519,16 +548,35 @@ def _parse_diagnostics(
     pipeline_error: Exception | None,
 ) -> tuple[ParseDiagnostic, ...]:
     diagnostics: list[ParseDiagnostic] = []
-    for match in _DIAGNOSTIC_LOCATION.finditer(raw_text):
+    matches = tuple(_DIAGNOSTIC_LOCATION.finditer(raw_text))
+    has_unresolved_import = any(
+        ".pxd" in match.group("message")
+        and "not found" in match.group("message")
+        for match in matches
+    )
+    for match in matches:
         prefix = match.group("prefix")
-        severity: DiagnosticSeverity = (
-            "warning" if prefix == "warning: " else "note" if prefix else "error"
+        message = match.group("message")
+        missing_pxd = ".pxd" in message and "not found" in message
+        unresolved_import = missing_pxd or (
+            has_unresolved_import and "is not a type identifier" in message
         )
+        severity: DiagnosticSeverity
+        if prefix == "warning: " or unresolved_import:
+            severity = "warning"
+        elif prefix == "note: ":
+            severity = "note"
+        else:
+            severity = "error"
         diagnostics.append(
             ParseDiagnostic(
-                code="cython-compiler-diagnostic",
+                code=(
+                    "unresolved-cimport"
+                    if unresolved_import
+                    else "cython-compiler-diagnostic"
+                ),
                 severity=severity,
-                message=match.group("message"),
+                message=message,
                 source_path=Path(match.group("path")).resolve(),
                 line=int(match.group("line")),
                 column=int(match.group("column")),
@@ -553,7 +601,10 @@ def _parse_diagnostics(
         )
         has_error = True
 
-    if error_count and not has_error:
+    recoverable_error_count = sum(
+        diagnostic.code == "unresolved-cimport" for diagnostic in diagnostics
+    )
+    if error_count > recoverable_error_count and not has_error:
         diagnostics.append(
             ParseDiagnostic(
                 code="cython-compiler-error",

@@ -6,6 +6,8 @@ from sphinx.application import Sphinx
 from sphinx.util import logging
 
 from cython_sphinx_plugin.sphinx.config import register_config
+from cython_sphinx_plugin.sphinx.directives import register_directives
+from cython_sphinx_plugin.sphinx.domains import register_domain
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +16,8 @@ def setup(app: Sphinx) -> dict[str, object]:
     """Register the Cython documentation extension."""
     logger.debug("Registering the Cython Sphinx extension")
     register_config(app)
+    register_domain(app)
+    register_directives(app)
     metadata: dict[str, object] = {"version": "0.1.0"}
     logger.debug("Registered the Cython Sphinx extension: %s", metadata)
     return metadata

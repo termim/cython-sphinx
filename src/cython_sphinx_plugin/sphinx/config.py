@@ -47,7 +47,8 @@ def get_source_search_paths(app: Sphinx) -> SourceSearchPaths:
     logger.debug("Resolved Cython source roots: %s", paths.source_roots)
     logger.debug("Resolved Cython include directories: %s", paths.include_dirs)
     for issue in paths.issues:
-        logger.error(issue.message, location=app.confdir or None)
+        location = f"{Path(app.confdir) / 'conf.py'}:" if app.confdir else None
+        logger.error(issue.message, location=location)
     return paths
 
 

@@ -1,0 +1,362 @@
+"""Sphinx domain for parser-backed Cython declarations."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterator, Set
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+from docutils import nodes
+from sphinx import addnodes
+from sphinx.addnodes import pending_xref
+from sphinx.application import Sphinx
+from sphinx.builders import Builder
+from sphinx.directives import ObjectDescription
+from sphinx.domains import Domain, ObjType
+from sphinx.environment import BuildEnvironment
+from sphinx.roles import XRefRole
+from sphinx.util import logging
+from sphinx.util.nodes import make_refnode
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CythonObject:
+    """A Cython target stored in Sphinx's build environment."""
+
+    qualified_name: str
+    object_type: str
+    signature: str
+    docname: str
+    anchor: str
+
+
+class CythonObjectDescription(ObjectDescription[str]):
+    """Register a fully qualified Cython object and display its signature."""
+
+    def handle_signature(
+        self, signature: str, signode: addnodes.desc_signature
+    ) -> str:
+        logger.debug("Parsing Cython %s signature: %s", self.objtype, signature)
+        qualified_name = _qualified_name(signature, self.objtype)
+        if not qualified_name:
+            logger.debug(
+                "Rejected malformed Cython %s signature: %s",
+                self.objtype,
+                signature,
+            )
+            logger.warning(
+                "Malformed Cython %s signature %r; no target was registered.",
+                self.objtype,
+                signature,
+                location=signode,
+            )
+            raise ValueError(f"Invalid Cython {self.objtype} signature: {signature}")
+        signode += addnodes.desc_name(signature, signature)
+        logger.debug(
+            "Parsed Cython %s signature as %s", self.objtype, qualified_name
+        )
+        return qualified_name
+
+    def add_target_and_index(
+        self,
+        qualified_name: str,
+        signature: str,
+        signode: addnodes.desc_signature,
+    ) -> None:
+        domain: CythonDomain = self.env.get_domain("cython")
+        anchor = _target_id(self.objtype, qualified_name, signature)
+        logger.debug(
+            "Adding Cython target %s (%s) with anchor %s",
+            qualified_name,
+            self.objtype,
+            anchor,
+        )
+        accepted = domain.note_object(
+            qualified_name,
+            self.objtype,
+            signature,
+            anchor,
+            signode,
+        )
+
+        if anchor not in self.state.document.ids:
+            signode["ids"].append(anchor)
+            self.state.document.note_explicit_target(signode)
+        elif not accepted:
+            logger.debug(
+                "Duplicate Cython target %s (%s) in %s",
+                qualified_name,
+                self.objtype,
+                self.env.current_document.docname,
+            )
+
+        if "no-index-entry" not in self.options:
+            self.indexnode["entries"].append(
+                (
+                    "single",
+                    f"{qualified_name} ({self.objtype})",
+                    anchor,
+                    "",
+                    None,
+                )
+            )
+        logger.debug(
+            "Added Cython target %s (%s); domain registration accepted=%s",
+            qualified_name,
+            self.objtype,
+            accepted,
+        )
+
+
+class CythonDomain(Domain):
+    """Cross-reference domain for Cython functions, types, and fields."""
+
+    name = "cython"
+    label = "Cython"
+    data_version = 1
+    initial_data: ClassVar[dict[str, Any]] = {"objects": {}}
+    object_types = {
+        "function": ObjType("Cython function", "func"),
+        "type": ObjType("Cython extension type", "type"),
+        "field": ObjType("Cython field", "field"),
+    }
+    directives = {
+        "function": CythonObjectDescription,
+        "type": CythonObjectDescription,
+        "field": CythonObjectDescription,
+    }
+    roles = {
+        "func": XRefRole(fix_parens=True),
+        "type": XRefRole(),
+        "field": XRefRole(),
+    }
+
+    @property
+    def objects(self) -> dict[str, CythonObject]:
+        return self.data.setdefault("objects", {})
+
+    def note_object(
+        self,
+        qualified_name: str,
+        object_type: str,
+        signature: str,
+        anchor: str,
+        location: nodes.Node,
+    ) -> bool:
+        key = _object_key(qualified_name, object_type, signature)
+        existing = self.objects.get(key)
+        if existing is not None:
+            logger.debug(
+                "Duplicate Cython target %s (%s), first documented in %s",
+                qualified_name,
+                object_type,
+                existing.docname,
+            )
+            logger.warning(
+                "Duplicate Cython target %s (%s); first documented in %s.",
+                qualified_name,
+                object_type,
+                existing.docname,
+                location=location,
+            )
+            return False
+
+        docname = self.env.current_document.docname
+        self.objects[key] = CythonObject(
+            qualified_name=qualified_name,
+            object_type=object_type,
+            signature=signature,
+            docname=docname,
+            anchor=anchor,
+        )
+        logger.debug(
+            "Registered Cython target %s (%s) in %s",
+            qualified_name,
+            object_type,
+            docname,
+        )
+        return True
+
+    def clear_doc(self, docname: str) -> None:
+        logger.debug("Purging Cython domain objects from %s", docname)
+        stale_keys = [
+            key for key, obj in self.objects.items() if obj.docname == docname
+        ]
+        for key in stale_keys:
+            del self.objects[key]
+        logger.debug(
+            "Purged %d Cython domain object(s) from %s", len(stale_keys), docname
+        )
+
+    def merge_domaindata(
+        self, docnames: Set[str], otherdata: dict[str, Any]
+    ) -> None:
+        logger.debug("Merging Cython domain data for %d document(s)", len(docnames))
+        other_objects = otherdata.get("objects", {})
+        if not isinstance(other_objects, dict):
+            raise TypeError("Invalid Cython domain data: 'objects' must be a mapping.")
+
+        merged_count = 0
+        for key, obj in other_objects.items():
+            if not isinstance(obj, CythonObject):
+                raise TypeError("Invalid Cython domain data: unexpected object record.")
+            if obj.docname not in docnames:
+                continue
+            existing = self.objects.get(key)
+            if existing is not None and existing.docname != obj.docname:
+                logger.debug(
+                    "Duplicate Cython target %s while merging %s and %s",
+                    obj.qualified_name,
+                    existing.docname,
+                    obj.docname,
+                )
+                logger.warning(
+                    "Duplicate Cython target %s while merging documentation.",
+                    obj.qualified_name,
+                    location=(obj.docname, None),
+                )
+                continue
+            self.objects[key] = obj
+            merged_count += 1
+        logger.debug("Merged %d Cython domain object(s)", merged_count)
+
+    def resolve_xref(
+        self,
+        env: BuildEnvironment,
+        fromdocname: str,
+        builder: Builder,
+        typ: str,
+        target: str,
+        node: pending_xref,
+        contnode: nodes.Element,
+    ) -> nodes.reference | None:
+        logger.debug("Resolving Cython %s cross-reference to %r", typ, target)
+        object_types = self.objtypes_for_role(typ) or []
+        typed_objects = [
+            obj
+            for obj in self.objects.values()
+            if obj.object_type in object_types
+        ]
+        candidates = [obj for obj in typed_objects if obj.qualified_name == target]
+        if not candidates:
+            candidates = [
+                obj
+                for obj in typed_objects
+                if obj.qualified_name.endswith(f".{target}")
+            ]
+
+        if not candidates:
+            logger.debug("No Cython target found for %s:%s", typ, target)
+            logger.warning(
+                "Unresolved Cython %s cross-reference to %r.",
+                typ,
+                target,
+                location=node,
+            )
+            return None
+
+        if len(candidates) > 1:
+            names = sorted({obj.qualified_name for obj in candidates})
+            logger.debug(
+                "Cython cross-reference %s:%s has %d candidates",
+                typ,
+                target,
+                len(candidates),
+            )
+            logger.warning(
+                "Ambiguous Cython %s cross-reference to %r: %s.",
+                typ,
+                target,
+                ", ".join(names),
+                location=node,
+            )
+            return None
+
+        obj = candidates[0]
+        logger.debug(
+            "Resolved Cython %s:%s to %s in %s#%s",
+            typ,
+            target,
+            obj.qualified_name,
+            obj.docname,
+            obj.anchor,
+        )
+        return make_refnode(
+            builder,
+            fromdocname,
+            obj.docname,
+            obj.anchor,
+            contnode,
+            obj.qualified_name,
+        )
+
+    def get_objects(self) -> Iterator[tuple[str, str, str, str, str, int]]:
+        logger.debug("Enumerating %d Cython domain object(s)", len(self.objects))
+        for obj in sorted(
+            self.objects.values(),
+            key=lambda item: (
+                item.qualified_name,
+                item.object_type,
+                item.signature,
+                item.docname,
+            ),
+        ):
+            yield (
+                obj.qualified_name,
+                obj.qualified_name,
+                obj.object_type,
+                obj.docname,
+                obj.anchor,
+                1,
+            )
+        logger.debug("Finished enumerating Cython domain objects")
+
+
+def register_domain(app: Sphinx) -> None:
+    """Register the Cython object domain with Sphinx."""
+    logger.debug("Registering the Cython domain")
+    app.add_domain(CythonDomain)
+
+
+def _qualified_name(signature: str, object_type: str) -> str:
+    logger.debug("Extracting Cython %s name from signature %r", object_type, signature)
+    prefix = signature
+    if object_type == "function":
+        if "(" not in signature:
+            return ""
+        prefix = signature.split("(", maxsplit=1)[0]
+    elif object_type == "field":
+        prefix = signature.split(":", maxsplit=1)[0]
+
+    parts = prefix.split()
+    if not parts:
+        logger.debug("No qualified Cython name found in signature %r", signature)
+        return ""
+    name = parts[-1]
+    if not all(component.isidentifier() for component in name.split(".")):
+        logger.debug("Invalid qualified Cython name %r", name)
+        return ""
+    logger.debug("Extracted Cython qualified name %s", name)
+    return name
+
+
+def _object_key(qualified_name: str, object_type: str, signature: str) -> str:
+    key = f"{object_type}\0{qualified_name}\0{signature}"
+    logger.debug("Created Cython object key for %s (%s)", qualified_name, object_type)
+    return key
+
+
+def _target_id(object_type: str, qualified_name: str, signature: str) -> str:
+    identity = _object_key(qualified_name, object_type, signature)
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    target_id = f"cython-{object_type}-{digest}"
+    logger.debug(
+        "Generated stable Cython target %s for %s (%s)",
+        target_id,
+        qualified_name,
+        object_type,
+    )
+    return target_id

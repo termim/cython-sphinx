@@ -1,0 +1,213 @@
+"""Sphinx directives for parser-backed Cython declarations."""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from docutils import nodes
+from docutils.parsers.rst import directives
+from docutils.statemachine import StringList
+from sphinx.application import Sphinx
+from sphinx.util import logging
+from sphinx.util.docutils import SphinxDirective
+from sphinx.util.typing import OptionSpec
+
+from cython_sphinx_plugin.cython_core.model import Declaration, ParseDiagnostic
+from cython_sphinx_plugin.services.cython_documentation_service import (
+    CythonDocumentation,
+    document_cython_module,
+)
+from cython_sphinx_plugin.services.source_resolver import ResolutionIssue
+from cython_sphinx_plugin.sphinx.config import get_source_search_paths
+
+logger = logging.getLogger(__name__)
+
+_KIND_DIRECTIVES = {
+    "function": "function",
+    "extension_type": "type",
+    "field": "field",
+}
+
+
+def _members_option(argument: str | None) -> tuple[str, ...]:
+    if argument is None or not argument.strip():
+        return ()
+
+    members = tuple(member.strip() for member in argument.split(","))
+    if any(not member for member in members):
+        raise ValueError("Cython member names must be comma-separated identifiers.")
+    if "*" in members and len(members) > 1:
+        raise ValueError("Use '*' by itself to select all Cython declarations.")
+    if any(
+        member != "*"
+        and not all(part.isidentifier() for part in member.split("."))
+        for member in members
+    ):
+        raise ValueError("Cython member names must be identifiers.")
+    return members
+
+
+class AutoCython(SphinxDirective):
+    """Render Cython declarations through the registered Cython domain."""
+
+    has_content = False
+    required_arguments = 1
+    optional_arguments = 0
+    final_argument_whitespace = False
+    option_spec: ClassVar[OptionSpec] = {
+        "members": _members_option,
+        "private-members": directives.flag,
+        "extern-members": directives.flag,
+    }
+
+    def run_for_app(self, app: Sphinx) -> list[nodes.Node]:
+        module_name = self.arguments[0].strip()
+        location = self.get_location()
+        logger.debug("Requested Cython module %s at %s", module_name, location)
+        search_paths = get_source_search_paths(app)
+        result = document_cython_module(
+            module_name,
+            search_paths,
+            members=self.options.get("members"),
+            include_private="private-members" in self.options,
+            include_extern="extern-members" in self.options,
+        )
+
+        self._log_selection(result)
+        for source_file in result.source_files:
+            logger.debug(
+                "Registering Cython dependency %s for %s; Sphinx will reread %s "
+                "when this source changes",
+                source_file,
+                module_name,
+                self.env.docname,
+            )
+            self.env.note_dependency(source_file)
+
+        for issue in result.issues:
+            if issue in search_paths.issues:
+                continue
+            self._log_issue(issue, location)
+
+        self._log_unmatched_members(result, location)
+        logger.debug(
+            "Cython module %s emitted object counts: %s",
+            module_name,
+            dict(result.emitted_counts),
+        )
+        if result.sources is None:
+            return []
+
+        if not result.declarations and not any(
+            issue.severity == "error" for issue in result.issues
+        ) and not result.unmatched_members:
+            logger.warning(
+                "No eligible Cython declarations found for %s.",
+                module_name,
+                location=location,
+            )
+            return []
+
+        generated = self._declaration_rst(result.declarations)
+        container = nodes.container()
+        container.document = self.state.document
+        self.state.nested_parse(generated, self.content_offset, container)
+        return list(container.children)
+
+    def _log_selection(self, result: CythonDocumentation) -> None:
+        sources = result.sources
+        logger.debug(
+            "Selected Cython sources for %s: .pxd=%s, .pyx=%s, read=%s",
+            result.module_name,
+            sources.pxd_path if sources else None,
+            sources.pyx_path if sources else None,
+            result.source_files,
+        )
+
+    def _log_issue(
+        self,
+        issue: ResolutionIssue | ParseDiagnostic,
+        fallback_location: str,
+    ) -> None:
+        if isinstance(issue, ParseDiagnostic) and issue.source_path is not None:
+            line = issue.line or ""
+            location = f"{issue.source_path}:{line}"
+        else:
+            location = fallback_location
+
+        if issue.severity == "error":
+            logger.error(issue.message, location=location)
+        elif issue.severity == "warning":
+            logger.warning(issue.message, location=location)
+        else:
+            logger.info(issue.message, location=location)
+
+    def _log_unmatched_members(
+        self,
+        result: CythonDocumentation,
+        location: str,
+    ) -> None:
+        for member in result.unmatched_members:
+            logger.warning(
+                "Cython member selection %r matched no eligible declarations.",
+                member,
+                location=location,
+            )
+
+    def _declaration_rst(self, declarations: tuple[Declaration, ...]) -> StringList:
+        generated = StringList()
+        for declaration in declarations:
+            try:
+                signature = _qualified_signature(declaration)
+            except ValueError as error:
+                logger.error(
+                    "Malformed Cython signature for %s: %s",
+                    declaration.qualified_name,
+                    error,
+                    location=f"{declaration.source_path}:{declaration.line}",
+                )
+                continue
+
+            source = str(declaration.source_path)
+            generated.append(
+                f".. cython:{_KIND_DIRECTIVES[declaration.kind]}:: {signature}",
+                source,
+                declaration.line - 1,
+            )
+            if declaration.docstring:
+                generated.append("", source, declaration.line)
+                for offset, line in enumerate(declaration.docstring.splitlines()):
+                    generated.append(
+                        f"   {line}" if line else "",
+                        source,
+                        declaration.line + offset,
+                    )
+            generated.append("", source, declaration.line)
+        return generated
+
+
+def register_directives(app: Sphinx) -> None:
+    """Register ``autocython`` with its owning Sphinx application."""
+
+    class AppBoundAutoCython(AutoCython):
+        def run(self) -> list[nodes.Node]:
+            return self.run_for_app(app)
+
+    logger.debug("Registering the autocython directive")
+    app.add_directive("autocython", AppBoundAutoCython)
+
+
+def _qualified_signature(declaration: Declaration) -> str:
+    signature = declaration.signature or declaration.qualified_name
+    if declaration.kind == "function":
+        head, separator, arguments = signature.partition("(")
+        if not separator or not head.split():
+            raise ValueError("Function signature has no argument list or name.")
+        name = head.split()[-1]
+        prefix = head[: -len(name)]
+        return f"{prefix}{declaration.qualified_name}({arguments}"
+
+    parts = signature.rsplit(maxsplit=1)
+    if len(parts) == 1:
+        return declaration.qualified_name
+    return f"{parts[0]} {declaration.qualified_name}"
