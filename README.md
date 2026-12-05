@@ -33,6 +33,8 @@ The extension documents that declaration without importing `demo`.
 - Uses `.pxd` declarations as the API when matching `.pyx` implementations exist.
 - Documents Cython functions, extension types, fields, and Python functions/classes
   declared in `.pyx` sources with stable cross-references.
+- Supports shortened declaration display names while retaining fully qualified
+  cross-reference targets.
 - Filters underscore-prefixed and `extern` declarations by default; opt in per directive.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
 
@@ -41,8 +43,8 @@ The extension documents that declaration without importing `demo`.
 | Guide | Description |
 |-------|-------------|
 | [Getting Started](docs/getting-started.md) | Install and configure a first Sphinx project |
-| [Configuration](docs/configuration.md) | Source roots, include paths, and source selection |
-| [Using autocython](docs/using-autocython.md) | Declarations, visibility, and autodoc coexistence |
+| [Configuration](docs/configuration.md) | Source paths and signature display |
+| [Using autocython](docs/using-autocython.md) | Declarations, display, and autodoc |
 | [Diagnostics](docs/diagnostics.md) | Parser messages, cross-references, and rebuilds |
 | [Testing](docs/testing.md) | Run tests and build package distributions |
 

@@ -18,7 +18,10 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     document_cython_module,
 )
 from cython_sphinx_plugin.services.source_resolver import ResolutionIssue
-from cython_sphinx_plugin.sphinx.config import get_source_search_paths
+from cython_sphinx_plugin.sphinx.config import (
+    SIGNATURE_STYLES,
+    get_source_search_paths,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,13 @@ def _members_option(argument: str | None) -> tuple[str, ...]:
     return members
 
 
+def _signature_style_option(argument: str | None) -> str:
+    if argument is None or argument not in SIGNATURE_STYLES:
+        choices = ", ".join(SIGNATURE_STYLES)
+        raise ValueError(f"Signature style must be one of: {choices}.")
+    return argument
+
+
 class AutoCython(SphinxDirective):
     """Render Cython declarations through the registered Cython domain."""
 
@@ -59,11 +69,31 @@ class AutoCython(SphinxDirective):
         "members": _members_option,
         "private-members": directives.flag,
         "extern-members": directives.flag,
+        "signature-style": _signature_style_option,
     }
 
     def run_for_app(self, app: Sphinx) -> list[nodes.Node]:
         module_name = self.arguments[0].strip()
         location = self.get_location()
+        global_style = app.config.cython_signature_style
+        if not isinstance(global_style, str) or global_style not in SIGNATURE_STYLES:
+            choices = ", ".join(SIGNATURE_STYLES)
+            config_location = f"{app.confdir}/conf.py" if app.confdir else None
+            logger.error(
+                "Invalid cython_signature_style %r; expected one of: %s.",
+                global_style,
+                choices,
+                location=config_location,
+            )
+            return []
+
+        signature_style = self.options.get("signature-style", global_style)
+        logger.debug(
+            "Using Cython signature style %s for %s (directive override=%s)",
+            signature_style,
+            module_name,
+            "signature-style" in self.options,
+        )
         logger.debug("Requested Cython module %s at %s", module_name, location)
         search_paths = get_source_search_paths(app)
         result = document_cython_module(
@@ -109,7 +139,7 @@ class AutoCython(SphinxDirective):
             )
             return []
 
-        generated = self._declaration_rst(result.declarations)
+        generated = self._declaration_rst(result.declarations, signature_style)
         container = nodes.container()
         container.document = self.state.document
         self.state.nested_parse(generated, self.content_offset, container)
@@ -155,7 +185,11 @@ class AutoCython(SphinxDirective):
                 location=location,
             )
 
-    def _declaration_rst(self, declarations: tuple[Declaration, ...]) -> StringList:
+    def _declaration_rst(
+        self,
+        declarations: tuple[Declaration, ...],
+        signature_style: str,
+    ) -> StringList:
         generated = StringList()
         for declaration in declarations:
             try:
@@ -175,6 +209,18 @@ class AutoCython(SphinxDirective):
                 source,
                 declaration.line - 1,
             )
+            if signature_style == "short":
+                display_name = _short_display_name(declaration)
+                generated.append(
+                    f"   :display-name: {display_name}",
+                    source,
+                    declaration.line,
+                )
+                logger.debug(
+                    "Using display name %s for Cython target %s",
+                    display_name,
+                    declaration.qualified_name,
+                )
             if declaration.docstring:
                 generated.append("", source, declaration.line)
                 for offset, line in enumerate(declaration.docstring.splitlines()):
@@ -185,6 +231,14 @@ class AutoCython(SphinxDirective):
                     )
             generated.append("", source, declaration.line)
         return generated
+
+
+def _short_display_name(declaration: Declaration) -> str:
+    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
+    if declaration.member_parent is None:
+        return name
+    owner = declaration.member_parent.rsplit(".", maxsplit=1)[-1]
+    return f"{owner}.{name}"
 
 
 def register_directives(app: Sphinx) -> None:

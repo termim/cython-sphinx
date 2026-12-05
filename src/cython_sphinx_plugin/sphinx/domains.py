@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from docutils import nodes
+from docutils.parsers.rst import directives
 from sphinx import addnodes
 from sphinx.addnodes import pending_xref
 from sphinx.application import Sphinx
@@ -18,6 +19,7 @@ from sphinx.environment import BuildEnvironment
 from sphinx.roles import XRefRole
 from sphinx.util import logging
 from sphinx.util.nodes import make_refnode
+from sphinx.util.typing import OptionSpec
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,11 @@ class CythonObject:
 
 class CythonObjectDescription(ObjectDescription[str]):
     """Register a fully qualified Cython object and display its signature."""
+
+    option_spec: ClassVar[OptionSpec] = {
+        **ObjectDescription.option_spec,
+        "display-name": directives.unchanged,
+    }
 
     def handle_signature(
         self, signature: str, signode: addnodes.desc_signature
@@ -54,7 +61,24 @@ class CythonObjectDescription(ObjectDescription[str]):
                 location=signode,
             )
             raise ValueError(f"Invalid Cython {self.objtype} signature: {signature}")
-        signode += addnodes.desc_name(signature, signature)
+        display_name = self.options.get("display-name")
+        display_signature = (
+            _signature_with_display_name(
+                signature,
+                qualified_name,
+                display_name,
+                self.objtype,
+            )
+            if display_name
+            else signature
+        )
+        signode += addnodes.desc_name(display_signature, display_signature)
+        if display_name:
+            logger.debug(
+                "Displaying Cython target %s as %s",
+                qualified_name,
+                display_name,
+            )
         logger.debug(
             "Parsed Cython %s signature as %s", self.objtype, qualified_name
         )
@@ -344,6 +368,28 @@ def _qualified_name(signature: str, object_type: str) -> str:
         return ""
     logger.debug("Extracted Cython qualified name %s", name)
     return name
+
+
+def _signature_with_display_name(
+    signature: str,
+    qualified_name: str,
+    display_name: str,
+    object_type: str,
+) -> str:
+    if object_type == "function":
+        header = signature.partition("(")[0]
+    elif object_type == "field":
+        header = signature.partition(":")[0]
+    else:
+        header = signature
+
+    name_start = header.rfind(qualified_name)
+    if name_start < 0:
+        raise ValueError(
+            f"Canonical Cython name {qualified_name!r} is missing from signature."
+        )
+    name_end = name_start + len(qualified_name)
+    return f"{signature[:name_start]}{display_name}{signature[name_end:]}"
 
 
 def _object_key(qualified_name: str, object_type: str, signature: str) -> str:

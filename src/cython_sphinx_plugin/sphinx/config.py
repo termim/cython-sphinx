@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from sphinx.application import Sphinx
 from sphinx.util import logging
@@ -15,9 +16,12 @@ from cython_sphinx_plugin.services.source_resolver import (
 
 logger = logging.getLogger(__name__)
 
+SignatureStyle = Literal["qualified", "short"]
+SIGNATURE_STYLES: tuple[SignatureStyle, ...] = ("qualified", "short")
+
 
 def register_config(app: Sphinx) -> None:
-    """Register source-root and Cython include-directory settings."""
+    """Register source-discovery and signature-display settings."""
     app.add_config_value(
         "cython_source_roots",
         (),
@@ -31,6 +35,13 @@ def register_config(app: Sphinx) -> None:
         "env",
         types=(list, tuple),
         description="Directories used to resolve Cython cimports.",
+    )
+    app.add_config_value(
+        "cython_signature_style",
+        "qualified",
+        "env",
+        types=(str,),
+        description="Display qualified or shortened Cython declaration names.",
     )
 
 

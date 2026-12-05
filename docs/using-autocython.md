@@ -36,6 +36,26 @@ excluded. The two options are independent:
 
 Use only the option needed for a page. Enabling one does not enable the other.
 
+## Signature Display
+
+By default, declaration signatures display fully qualified names. Set the
+global `cython_signature_style` configuration value to `"short"` to omit the
+module path. Module-level declarations show their own names, while members
+retain their class name (for example, `Connection.close`).
+
+Override the global style for an individual directive with
+`:signature-style:`:
+
+```rst
+.. autocython:: package.geometry
+   :signature-style: short
+```
+
+Use `qualified` or `short` for the global setting or directive option. Short
+display changes only the visible label: declarations keep fully qualified
+targets, and cross-references should continue to use names such as
+`package.geometry.Point.distance`.
+
 ## Cross-References
 
 The `cython` domain provides function, Python class, extension type, and field
@@ -69,5 +89,5 @@ configured `.pxd`/`.pyx` sources and does not replace or customize autodoc.
 ## See Also
 
 - [Getting Started](getting-started.md) — install and enable the extension
-- [Configuration](configuration.md) — source roots and cimport include paths
+- [Configuration](configuration.md) — source paths and signature display
 - [Diagnostics](diagnostics.md) — warnings, errors, and incremental rebuilds

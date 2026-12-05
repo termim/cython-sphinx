@@ -4,12 +4,14 @@
 
 Configure these values in Sphinx's `conf.py`. Both settings accept a list or
 tuple of existing directory paths; relative paths are resolved from the
-configuration directory.
+configuration directory. The signature display setting accepts one of two
+string values.
 
 | Setting | Default | Purpose |
 |---------|---------|---------|
 | `cython_source_roots` | Sphinx source directory | Find modules named by `autocython` |
 | `cython_include_dirs` | Empty | Resolve Cython `cimport` dependencies |
+| `cython_signature_style` | `qualified` | Display qualified or shortened declaration names |
 
 If `cython_source_roots` is omitted or empty, the Sphinx source directory is
 searched. Invalid paths are reported as configuration errors rather than being
@@ -47,8 +49,24 @@ cython_include_dirs = ["../cython-include"]
 A missing cimport is reported with a source location. Declarations that remain
 documentable are retained; imported declarations are not rendered recursively.
 
+## Signature Display
+
+Set `cython_signature_style` to `"short"` to omit the module path from displayed
+declaration names. Module-level declarations show their own names; members show
+their class and member names, such as `Connection.close`. The default,
+`"qualified"`, displays the full name.
+
+```python
+cython_signature_style = "short"
+```
+
+The `:signature-style:` option on an `autocython` directive can override this
+setting for one module. Both styles keep fully qualified names as the internal
+targets, so cross-references continue to use names such as
+`package.geometry.Point.distance`.
+
 ## See Also
 
 - [Getting Started](getting-started.md) — installation and initial Sphinx setup
-- [Using autocython](using-autocython.md) — declaration and visibility options
+- [Using autocython](using-autocython.md) — declaration and display options
 - [Diagnostics](diagnostics.md) — parser messages and dependency rebuilds

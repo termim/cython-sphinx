@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from support import assert_sphinx_success, build_sphinx
 
 
@@ -254,6 +256,164 @@ def test_python_classes_functions_and_cross_references(
     assert "sample.Widget.close" in html
     assert re.search(r'href="[^"]*#cython-class-[^"]+"', html)
     assert re.search(r'href="[^"]*#cython-function-[^"]+"', html)
+
+
+def test_short_signature_style_preserves_qualified_targets(
+    make_sphinx_project,
+) -> None:
+    cython_files = {
+        "sample.pyx": (
+            "def greet(name: str) -> str:\n"
+            "    return name\n"
+            "\n"
+            "class Widget:\n"
+            "    def close(self):\n"
+            "        pass\n"
+        ),
+        "native.pxd": (
+            "cdef class NativeWidget:\n"
+            "    cdef int value\n"
+            "    cpdef int read(self)\n"
+        ),
+    }
+    pages = {
+        "index.rst": (
+            "API\n===\n\n"
+            ".. toctree::\n\n"
+            "   api\n"
+            "   guide\n"
+        ),
+        "api.rst": (
+            "Declarations\n============\n\n"
+            ".. autocython:: sample\n\n"
+            ".. autocython:: native\n"
+        ),
+        "guide.rst": (
+            "Guide\n=====\n\n"
+            "See :cython:func:`sample.greet`, "
+            ":cython:class:`sample.Widget`, "
+            ":cython:func:`sample.Widget.close`, "
+            ":cython:type:`native.NativeWidget`, "
+            ":cython:field:`native.NativeWidget.value`, and "
+            ":cython:func:`native.NativeWidget.read`.\n"
+        ),
+    }
+    qualified_project = make_sphinx_project(
+        cython_files=cython_files,
+        pages=pages,
+        cython_signature_style="qualified",
+    )
+    qualified_result = build_sphinx(
+        qualified_project,
+        output_name="style-qualified",
+    )
+    assert_sphinx_success(qualified_result)
+    qualified_api = _html(
+        qualified_project,
+        "api.html",
+        "style-qualified",
+    )
+    qualified_guide = _html(
+        qualified_project,
+        "guide.html",
+        "style-qualified",
+    )
+
+    short_project = make_sphinx_project(
+        cython_files=cython_files,
+        pages=pages,
+        cython_signature_style="short",
+    )
+    short_result = build_sphinx(short_project, output_name="style-short")
+    assert_sphinx_success(short_result)
+    short_api = _html(short_project, "api.html", "style-short")
+    short_guide = _html(short_project, "guide.html", "style-short")
+
+    assert "sample.greet" in qualified_api
+    assert "sample.Widget.close" in qualified_api
+    assert "native.NativeWidget.value" in qualified_api
+    assert "sample.greet" not in short_api
+    assert "greet" in short_api
+    assert "Widget.close" in short_api
+    assert "NativeWidget.value" in short_api
+    target_ids = lambda text: set(re.findall(r'id="(cython-[^"]+)"', text))
+    references = lambda text: set(
+        re.findall(r'href="([^"]*#cython-[^"]+)"', text)
+    )
+    assert target_ids(qualified_api) == target_ids(short_api)
+    assert references(qualified_guide) == references(short_guide)
+    assert references(short_guide)
+
+
+def test_signature_style_directive_option_overrides_global_setting(
+    make_sphinx_project,
+) -> None:
+    cython_files = {"sample.pxd": "cpdef int greet(int value)\n"}
+    short_pages = {
+        "index.rst": (
+            "API\n===\n\n"
+            ".. autocython:: sample\n"
+            "   :signature-style: short\n"
+        )
+    }
+    project = make_sphinx_project(
+        cython_files=cython_files,
+        pages=short_pages,
+        cython_signature_style="qualified",
+    )
+    short_result = build_sphinx(project, output_name="override-short")
+    assert_sphinx_success(short_result)
+    short_html = _html(project, build_name="override-short")
+    assert "sample.greet" not in short_html
+    assert "greet" in short_html
+
+    qualified_pages = {
+        "index.rst": (
+            "API\n===\n\n"
+            ".. autocython:: sample\n"
+            "   :signature-style: qualified\n"
+        )
+    }
+    project = make_sphinx_project(
+        cython_files=cython_files,
+        pages=qualified_pages,
+        cython_signature_style="short",
+    )
+    qualified_result = build_sphinx(project, output_name="override-qualified")
+    assert_sphinx_success(qualified_result)
+    qualified_html = _html(project, build_name="override-qualified")
+    assert "sample.greet" in qualified_html
+
+
+@pytest.mark.parametrize(
+    ("global_style", "directive_style", "diagnostic"),
+    [
+        ("invalid", None, "Invalid cython_signature_style"),
+        (None, "invalid", "Signature style must be one of: qualified, short."),
+    ],
+)
+def test_invalid_signature_styles_emit_errors_without_fallback(
+    make_sphinx_project,
+    global_style: str | None,
+    directive_style: str | None,
+    diagnostic: str,
+) -> None:
+    directive = ".. autocython:: sample\n"
+    if directive_style is not None:
+        directive += f"   :signature-style: {directive_style}\n"
+    project = make_sphinx_project(
+        cython_files={"sample.pxd": "cpdef int greet(int value)\n"},
+        pages={"index.rst": f"API\n===\n\n{directive}"},
+        cython_signature_style=global_style,
+    )
+
+    result = build_sphinx(project)
+    diagnostics = result.stdout + result.stderr
+    assert result.returncode != 0, diagnostics
+    assert diagnostic in diagnostics
+    output = project / "_build" / "html-1" / "index.html"
+    if output.exists():
+        assert "cython-function-" not in output.read_text(encoding="utf-8")
 
 
 def test_duplicate_cython_targets_emit_a_warning(make_sphinx_project) -> None:

@@ -67,6 +67,7 @@ def make_sphinx_project(tmp_path: Path):
         include_files: Mapping[str, str] | None = None,
         python_files: Mapping[str, str] | None = None,
         pages: Mapping[str, str] | None = None,
+        cython_signature_style: str | None = None,
     ) -> Path:
         project = tmp_path / "sphinx-project"
         docs = project / "docs"
@@ -98,6 +99,8 @@ cython_source_roots = [{str(cython_root)!r}]
 cython_include_dirs = [{str(include_root)!r}]
 html_static_path = []
 """
+        if cython_signature_style is not None:
+            conf += f"cython_signature_style = {cython_signature_style!r}\n"
         (project / "conf.py").write_text(conf, encoding="utf-8")
         page_sources = pages or {"index.rst": "Test project\n============\n"}
         for relative_path, content in page_sources.items():
