@@ -26,6 +26,7 @@ src/
     ├── cython_core/   # Cython compiler adapter and declaration models
     ├── services/      # Cython source-resolution services
     └── sphinx/        # Sphinx extension registration and integration
+tests/                 # Parser, Sphinx integration, and package-build tests
 AGENTS.md             # This project map
 ```
 
@@ -39,6 +40,7 @@ AGENTS.md             # This project map
 | `.ai-factory/rules/base.md`    | Detected project base rules                 |
 | `pyproject.toml`               | Python package metadata and build settings  |
 | `src/cython_sphinx_plugin/`    | Installable Sphinx extension package        |
+| `tests/`                        | Parser, Sphinx integration, and package-build tests |
 | `parser.py`                    | Cython compiler adapter                     |
 | `source_resolver.py`           | Cython module source lookup                 |
 

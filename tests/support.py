@@ -1,0 +1,71 @@
+"""Shared command and path helpers for integration tests."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SOURCE_ROOT = PROJECT_ROOT / "src"
+
+
+def build_sphinx(
+    project: Path,
+    *,
+    workers: int = 1,
+    warning_is_error: bool = True,
+    output_name: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Build an isolated project and retain complete diagnostics for failures."""
+    output_name = output_name or f"html-{workers}"
+    build_root = project / "_build"
+    output = build_root / output_name
+    doctrees = build_root / f"doctrees-{output_name}"
+    command = [
+        sys.executable,
+        "-P",
+        "-m",
+        "sphinx",
+        "-vv",
+        "-b",
+        "html",
+        "-j",
+        str(workers),
+        "-d",
+        str(doctrees),
+    ]
+    if warning_is_error:
+        command.append("-W")
+    command.extend(
+        ["-c", str(project), str(project / "docs"), str(output)]
+    )
+    environment = os.environ.copy()
+    existing_pythonpath = environment.get("PYTHONPATH")
+    pythonpath = [str(SOURCE_ROOT)]
+    if existing_pythonpath:
+        pythonpath.append(existing_pythonpath)
+    environment["PYTHONPATH"] = os.pathsep.join(pythonpath)
+    return subprocess.run(
+        command,
+        cwd=PROJECT_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def assert_sphinx_success(result: subprocess.CompletedProcess[str]) -> None:
+    """Show captured verbose diagnostics only when a Sphinx build fails."""
+    diagnostics = result.stdout + result.stderr
+    if len(diagnostics) > 12000:
+        diagnostics = (
+            diagnostics[:6000]
+            + "\n... verbose build output truncated ...\n"
+            + diagnostics[-6000:]
+        )
+    assert result.returncode == 0, (
+        f"Sphinx build failed with exit code {result.returncode}.\n{diagnostics}"
+    )

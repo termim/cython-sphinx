@@ -1,0 +1,111 @@
+"""Shared temporary-project helpers for parser and Sphinx tests."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from support import PROJECT_ROOT, SOURCE_ROOT
+
+
+@pytest.fixture
+def document_module(tmp_path: Path):
+    """Write Cython sources and return the public documentation service result."""
+    from cython_sphinx_plugin.services.cython_documentation_service import (
+        document_cython_module,
+    )
+    from cython_sphinx_plugin.services.source_resolver import resolve_search_paths
+
+    def document(
+        files: Mapping[str, str],
+        *,
+        module_name: str = "sample",
+        include_files: Mapping[str, str] | None = None,
+        members: tuple[str, ...] | None = None,
+        include_private: bool = False,
+        include_extern: bool = False,
+    ):
+        source_root = tmp_path / "cython"
+        include_root = tmp_path / "include"
+        source_root.mkdir(exist_ok=True)
+        include_root.mkdir(exist_ok=True)
+        for relative_path, content in files.items():
+            path = source_root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        for relative_path, content in (include_files or {}).items():
+            path = include_root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+
+        search_paths = resolve_search_paths(
+            [str(source_root)],
+            [str(include_root)],
+            project_root=tmp_path,
+            default_source_dir=source_root,
+        )
+        return document_cython_module(
+            module_name,
+            search_paths,
+            members=members,
+            include_private=include_private,
+            include_extern=include_extern,
+        )
+
+    return document
+
+
+@pytest.fixture
+def make_sphinx_project(tmp_path: Path):
+    """Create an isolated Sphinx project with configurable Cython fixtures."""
+
+    def create(
+        *,
+        cython_files: Mapping[str, str] | None = None,
+        include_files: Mapping[str, str] | None = None,
+        python_files: Mapping[str, str] | None = None,
+        pages: Mapping[str, str] | None = None,
+    ) -> Path:
+        project = tmp_path / "sphinx-project"
+        docs = project / "docs"
+        cython_root = project / "cython"
+        include_root = project / "include"
+        python_root = project / "python"
+        for directory in (docs, cython_root, include_root, python_root):
+            directory.mkdir(parents=True, exist_ok=True)
+
+        for root, files in (
+            (cython_root, cython_files or {}),
+            (include_root, include_files or {}),
+            (python_root, python_files or {}),
+        ):
+            for relative_path, content in files.items():
+                path = root / relative_path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+
+        conf = f"""\
+import sys
+
+sys.path.insert(0, {str(python_root)!r})
+
+extensions = ["sphinx.ext.autodoc", "cython_sphinx_plugin"]
+project = "Cython Sphinx test"
+root_doc = "index"
+cython_source_roots = [{str(cython_root)!r}]
+cython_include_dirs = [{str(include_root)!r}]
+html_static_path = []
+"""
+        (project / "conf.py").write_text(conf, encoding="utf-8")
+        page_sources = pages or {"index.rst": "Test project\n============\n"}
+        for relative_path, content in page_sources.items():
+            path = docs / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return project
+
+    return create
+
+

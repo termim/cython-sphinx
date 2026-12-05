@@ -18,6 +18,9 @@ def setup(app: Sphinx) -> dict[str, object]:
     register_config(app)
     register_domain(app)
     register_directives(app)
-    metadata: dict[str, object] = {"version": "0.1.0"}
+    metadata: dict[str, object] = {
+        "version": "0.1.0",
+        "parallel_read_safe": True,
+    }
     logger.debug("Registered the Cython Sphinx extension: %s", metadata)
     return metadata

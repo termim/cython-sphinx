@@ -16,9 +16,16 @@ dependencies = [
 dev = [
     "build>=1.2",
     "pytest>=8.3",
+    "setuptools>=75",
+    "wheel",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["cython_sphinx_plugin*"]
 namespaces = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-ra --import-mode=importlib"
