@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cython-sphinx-plugin"
+version = "0.1.0"
+description = "Sphinx documentation support for Cython declarations"
+requires-python = ">=3.11"
+dependencies = [
+    "Cython>3.0",
+    "Sphinx>=9.0.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2",
+    "pytest>=8.3",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cython_sphinx_plugin*"]
+namespaces = true

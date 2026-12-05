@@ -1,0 +1,62 @@
+"""Sphinx-independent records returned by the Cython compiler adapter."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+DeclarationKind = Literal["function", "extension_type", "field"]
+DiagnosticSeverity = Literal["error", "warning", "note"]
+
+
+@dataclass(frozen=True)
+class Declaration:
+    """A normalized Cython declaration with its compiler source location."""
+
+    qualified_name: str
+    kind: DeclarationKind
+    signature: str | None
+    type_spelling: str | None
+    docstring: str | None
+    visibility: str
+    source_path: Path
+    line: int
+    member_parent: str | None = None
+    signature_key: tuple[str, ...] = field(default=(), repr=False)
+
+
+@dataclass(frozen=True)
+class ParseDiagnostic:
+    """A compiler diagnostic normalized without discarding its raw text."""
+
+    code: str
+    severity: DiagnosticSeverity
+    message: str
+    source_path: Path | None
+    line: int | None
+    column: int | None
+    raw_message: str
+
+
+@dataclass(frozen=True)
+class ParseStageMetadata:
+    """The pipeline boundary and declaration totals for one parsed file."""
+
+    source_path: Path
+    stages: tuple[str, ...]
+    declaration_count: int
+    error_count: int
+
+
+@dataclass(frozen=True)
+class ModuleParseResult:
+    """Declarations, diagnostics, and parser metadata for a Cython module."""
+
+    module_name: str
+    declarations: tuple[Declaration, ...]
+    diagnostics: tuple[ParseDiagnostic, ...]
+    stages: tuple[ParseStageMetadata, ...]
+    declaration_counts: tuple[tuple[str, int], ...]
+    source_files: tuple[Path, ...]
+    raw_diagnostics: str

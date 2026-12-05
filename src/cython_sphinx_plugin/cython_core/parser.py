@@ -1,0 +1,586 @@
+"""Adapter around Cython's file-based compiler parser and analysis pipeline."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import re
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from Cython.Compiler import Main, Options, Pipeline
+from Cython.Compiler.Nodes import CClassDefNode, CFuncDefNode
+from Cython.Compiler.Scanning import FileSourceDescriptor
+
+from cython_sphinx_plugin.cython_core.model import (
+    Declaration,
+    DiagnosticSeverity,
+    ModuleParseResult,
+    ParseDiagnostic,
+    ParseStageMetadata,
+)
+from cython_sphinx_plugin.services.source_resolver import ModuleSources
+
+_DIAGNOSTIC_LOCATION = re.compile(
+    r"^(?P<prefix>warning: |note: )?"
+    r"(?P<path>.+?):(?P<line>\d+):(?P<column>\d+): (?P<message>.*)$",
+    re.MULTILINE,
+)
+
+
+def parse_module_sources(
+    sources: ModuleSources,
+    include_dirs: tuple[Path, ...] = (),
+) -> ModuleParseResult:
+    """Parse module files without importing the module or generating C/C++."""
+    if sources.pxd_path is None and sources.pyx_path is None:
+        raise ValueError(f"No source file is configured for {sources.module_name!r}.")
+
+    compiler_include_dirs = tuple(
+        dict.fromkeys((sources.source_root, *include_dirs))
+    )
+    parsed_files = []
+    raw_diagnostics: list[str] = []
+    diagnostics: list[ParseDiagnostic] = []
+    stage_metadata: list[ParseStageMetadata] = []
+
+    if sources.pxd_path is not None:
+        parsed = _parse_file(
+            sources.pxd_path,
+            sources.module_name,
+            compiler_include_dirs,
+        )
+        parsed_files.append(parsed)
+
+    if sources.pyx_path is not None:
+        parsed = _parse_file(
+            sources.pyx_path,
+            sources.module_name,
+            compiler_include_dirs,
+        )
+        parsed_files.append(parsed)
+
+    for parsed in parsed_files:
+        raw_diagnostics.append(parsed.raw_diagnostics)
+        diagnostics.extend(parsed.diagnostics)
+        stage_metadata.append(parsed.stage_metadata)
+
+    if sources.pxd_path is not None and sources.pyx_path is not None:
+        declarations, merge_diagnostics = _merge_implementation_declarations(
+            parsed_files[0].declarations,
+            parsed_files[1].declarations,
+            sources.pyx_path,
+        )
+        diagnostics.extend(merge_diagnostics)
+    else:
+        declarations = parsed_files[0].declarations
+
+    counts = _count_declarations(declarations)
+    source_files = {sources.pxd_path, sources.pyx_path}
+    for parsed in parsed_files:
+        source_files.update(parsed.source_files)
+
+    return ModuleParseResult(
+        module_name=sources.module_name,
+        declarations=tuple(declarations),
+        diagnostics=tuple(diagnostics),
+        stages=tuple(stage_metadata),
+        declaration_counts=counts,
+        source_files=tuple(sorted(path for path in source_files if path is not None)),
+        raw_diagnostics="\n".join(text for text in raw_diagnostics if text),
+    )
+
+
+@dataclass(frozen=True)
+class _ParsedFile:
+    declarations: tuple[Declaration, ...]
+    diagnostics: tuple[ParseDiagnostic, ...]
+    stage_metadata: ParseStageMetadata
+    source_files: tuple[Path, ...]
+    raw_diagnostics: str
+
+
+def _parse_file(
+    source_path: Path,
+    module_name: str,
+    include_dirs: tuple[Path, ...],
+) -> _ParsedFile:
+    source_path = source_path.resolve()
+    options = Options.CompilationOptions(
+        include_path=[str(path) for path in include_dirs],
+        language_level=3,
+        errors_to_stderr=True,
+        use_listing_file=False,
+        evaluate_tree_assertions=False,
+    )
+    context = Main.Context.from_options(options)
+    compilation_source = Main.setup_source_object(
+        str(source_path),
+        source_path.suffix,
+        module_name,
+        options,
+        context,
+    )
+    result = Main.create_default_resultobj(compilation_source, options)
+    captured_trees: list[Any] = []
+
+    if source_path.suffix == ".pyx":
+        pipeline = Pipeline.create_pyx_pipeline(context, options, result)
+        if not pipeline or getattr(pipeline[-1], "__name__", "") != "generate_pyx_code_stage":
+            raise RuntimeError(
+                "Unsupported Cython pipeline: expected the final code-generation stage."
+            )
+        pipeline.pop()
+        stage_names = tuple(_stage_name(stage) for stage in pipeline)
+        pipeline.append(_capture_tree(captured_trees))
+        pipeline_source = compilation_source
+    elif source_path.suffix == ".pxd":
+        scope = _create_module_scope(context, module_name)
+        pipeline = Pipeline.create_pxd_pipeline(context, scope, module_name)
+        if not pipeline or type(pipeline[-1]).__name__ != "ExtractPxdCode":
+            raise RuntimeError(
+                "Unsupported Cython pipeline: expected the PXD extraction boundary."
+            )
+        stage_names = tuple(_stage_name(stage) for stage in pipeline)
+        pipeline.insert(-1, _capture_tree(captured_trees))
+        pipeline_source = compilation_source.source_desc
+    else:
+        raise ValueError(f"Unsupported Cython source suffix: {source_path.suffix!r}")
+
+    error_output = io.StringIO()
+    pipeline_error: Exception | None = None
+    with contextlib.redirect_stderr(error_output):
+        context.setup_errors(options, result)
+        try:
+            pipeline_error, pipeline_output = Pipeline.run_pipeline(
+                pipeline, pipeline_source
+            )
+        finally:
+            context.teardown_errors(pipeline_error, options, result)
+
+    raw_diagnostics = error_output.getvalue()
+    declarations: list[Declaration] = []
+    module_node = captured_trees[0] if captured_trees else pipeline_output
+    if hasattr(module_node, "scope"):
+        declarations.extend(_declarations_from_scope(module_node.scope, source_path))
+        declarations.extend(
+            _declarations_from_tree(module_node, source_path)
+        )
+    normalized_declarations = _deduplicate_declarations(declarations)
+    parse_diagnostics = _parse_diagnostics(
+        raw_diagnostics,
+        source_path,
+        result.num_errors,
+        pipeline_error,
+    )
+    stage_metadata = ParseStageMetadata(
+        source_path=source_path,
+        stages=stage_names,
+        declaration_count=len(normalized_declarations),
+        error_count=result.num_errors,
+    )
+    return _ParsedFile(
+        declarations=normalized_declarations,
+        diagnostics=parse_diagnostics,
+        stage_metadata=stage_metadata,
+        source_files=_context_source_files(context, source_path),
+        raw_diagnostics=raw_diagnostics,
+    )
+
+
+def _create_module_scope(context: Any, module_name: str) -> Any:
+    parts = module_name.split(".")
+    scope = context.find_submodule(parts[0], as_package=len(parts) > 1)
+    for index, name in enumerate(parts[1:], start=1):
+        scope = scope.find_submodule(name, as_package=index < len(parts) - 1)
+    return scope
+
+
+def _capture_tree(captured_trees: list[Any]):
+    def capture(tree: Any) -> Any:
+        captured_trees.append(tree)
+        return tree
+
+    return capture
+
+
+def _stage_name(stage: Any) -> str:
+    return getattr(stage, "__name__", type(stage).__name__)
+
+
+def _declarations_from_scope(
+    scope: Any,
+    source_path: Path,
+    member_parent: str | None = None,
+) -> list[Declaration]:
+    declarations: list[Declaration] = []
+    for entry in scope.entries.values():
+        qualified_name = str(entry.qualified_name)
+        if getattr(entry, "is_cclass", False):
+            entry_path, line = _entry_location(entry)
+            class_scope = getattr(entry.type, "scope", None)
+            if entry_path == source_path and line is not None:
+                declarations.append(
+                    Declaration(
+                        qualified_name=qualified_name,
+                        kind="extension_type",
+                        signature=f"cdef class {entry.name}",
+                        type_spelling=str(entry.type),
+                        docstring=_text(getattr(class_scope, "doc", None)),
+                        visibility=str(entry.visibility),
+                        source_path=source_path,
+                        line=line,
+                    )
+                )
+            if class_scope is not None:
+                declarations.extend(
+                    _declarations_from_scope(
+                        class_scope,
+                        source_path,
+                        member_parent=qualified_name,
+                    )
+                )
+            continue
+
+        if getattr(entry.type, "is_cfunction", False):
+            for alternative in entry.all_alternatives():
+                entry_path, line = _entry_location(alternative)
+                if entry_path != source_path or line is None:
+                    continue
+                declarations.append(
+                    _function_declaration(
+                        qualified_name=str(alternative.qualified_name),
+                        function_name=str(alternative.name),
+                        function_type=alternative.type,
+                        docstring=_text(getattr(alternative, "doc", None)),
+                        visibility=str(alternative.visibility),
+                        source_path=source_path,
+                        line=line,
+                        member_parent=member_parent,
+                    )
+                )
+            continue
+
+        if (
+            member_parent is not None
+            and getattr(entry, "is_variable", False)
+            and not getattr(entry, "is_member", False)
+        ):
+            entry_path, line = _entry_location(entry)
+            if entry_path == source_path and line is not None:
+                type_spelling = str(entry.type)
+                declarations.append(
+                    Declaration(
+                        qualified_name=qualified_name,
+                        kind="field",
+                        signature=f"{type_spelling} {entry.name}",
+                        type_spelling=type_spelling,
+                        docstring=_text(getattr(entry, "doc", None)),
+                        visibility=str(entry.visibility),
+                        source_path=source_path,
+                        line=line,
+                        member_parent=member_parent,
+                        signature_key=(type_spelling,),
+                    )
+                )
+    return declarations
+
+
+def _declarations_from_tree(
+    module_node: Any,
+    source_path: Path,
+) -> list[Declaration]:
+    declarations: list[Declaration] = []
+
+    def visit(node: Any, member_parent: str | None = None) -> None:
+        current_parent = member_parent
+        if isinstance(node, CClassDefNode):
+            entry = getattr(node, "entry", None)
+            position_path, line = _node_location(node)
+            if entry is not None and position_path == source_path and line is not None:
+                qualified_name = str(entry.qualified_name)
+                declarations.append(
+                    Declaration(
+                        qualified_name=qualified_name,
+                        kind="extension_type",
+                        signature=f"cdef class {node.class_name}",
+                        type_spelling=str(entry.type),
+                        docstring=_text(getattr(node, "doc", None)),
+                        visibility=str(node.visibility),
+                        source_path=source_path,
+                        line=line,
+                    )
+                )
+                current_parent = qualified_name
+        elif isinstance(node, CFuncDefNode):
+            entry = getattr(node, "entry", None)
+            position_path, line = _node_location(node)
+            if entry is not None and position_path == source_path and line is not None:
+                declarations.append(
+                    _function_declaration(
+                        qualified_name=str(entry.qualified_name),
+                        function_name=str(entry.name),
+                        function_type=node.type,
+                        docstring=_text(getattr(node, "doc", None)),
+                        visibility=str(node.visibility),
+                        source_path=source_path,
+                        line=line,
+                        member_parent=member_parent,
+                    )
+                )
+
+        for attribute in getattr(node, "child_attrs", ()):
+            child = getattr(node, attribute, None)
+            if isinstance(child, (list, tuple)):
+                for item in child:
+                    if item is not None:
+                        visit(item, current_parent)
+            elif child is not None:
+                visit(child, current_parent)
+
+    visit(module_node)
+    return declarations
+
+
+def _function_declaration(
+    *,
+    qualified_name: str,
+    function_name: str,
+    function_type: Any,
+    docstring: str | None,
+    visibility: str,
+    source_path: Path,
+    line: int,
+    member_parent: str | None,
+) -> Declaration:
+    return_type = str(function_type.return_type)
+    argument_types = tuple(str(argument.type) for argument in function_type.args)
+    argument_names = [
+        " ".join(part for part in (str(argument.type), str(argument.name)) if part)
+        for argument in function_type.args
+    ]
+    if function_type.has_varargs:
+        argument_names.append("...")
+
+    prefix = "cpdef" if function_type.is_overridable else "cdef"
+    signature = (
+        f"{prefix} {return_type} {function_name}"
+        f"({', '.join(argument_names)})"
+    )
+    exception_value = function_type.exception_value
+    if function_type.exception_check == "+":
+        signature += " except +"
+    elif exception_value is not None:
+        exception_marker = "?" if function_type.exception_check else ""
+        signature += f" except{exception_marker} {exception_value}"
+    elif function_type.exception_check:
+        signature += " except *"
+    if function_type.nogil:
+        signature += " nogil"
+
+    signature_key = (
+        return_type,
+        *argument_types,
+        f"varargs:{bool(function_type.has_varargs)}",
+        f"optional:{function_type.optional_arg_count}",
+        f"nogil:{bool(function_type.nogil)}",
+    )
+    return Declaration(
+        qualified_name=qualified_name,
+        kind="function",
+        signature=signature,
+        type_spelling=return_type,
+        docstring=docstring,
+        visibility=visibility,
+        source_path=source_path,
+        line=line,
+        member_parent=member_parent,
+        signature_key=signature_key,
+    )
+
+
+def _entry_location(entry: Any) -> tuple[Path | None, int | None]:
+    return _position_location(getattr(entry, "pos", None))
+
+
+def _node_location(node: Any) -> tuple[Path | None, int | None]:
+    return _position_location(getattr(node, "pos", None))
+
+
+def _position_location(position: Any) -> tuple[Path | None, int | None]:
+    if not position or position[0] is None:
+        return None, None
+    source = position[0]
+    filename = getattr(source, "filename", None)
+    if filename is None:
+        return None, None
+    return Path(filename).resolve(), position[1]
+
+
+def _text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _deduplicate_declarations(
+    declarations: list[Declaration],
+) -> tuple[Declaration, ...]:
+    unique: dict[tuple[object, ...], Declaration] = {}
+    for declaration in declarations:
+        key = (
+            declaration.qualified_name,
+            declaration.kind,
+            declaration.signature_key,
+            declaration.source_path,
+            declaration.line,
+        )
+        existing = unique.get(key)
+        if existing is None or (
+            declaration.docstring is not None and existing.docstring is None
+        ):
+            unique[key] = declaration
+    return tuple(
+        sorted(
+            unique.values(),
+            key=lambda declaration: (
+                str(declaration.source_path),
+                declaration.line,
+                declaration.qualified_name,
+                declaration.kind,
+            ),
+        )
+    )
+
+
+def _merge_implementation_declarations(
+    api_declarations: tuple[Declaration, ...],
+    implementation_declarations: tuple[Declaration, ...],
+    implementation_path: Path,
+) -> tuple[list[Declaration], list[ParseDiagnostic]]:
+    implementations_by_name: dict[str, list[Declaration]] = {}
+    for declaration in implementation_declarations:
+        implementations_by_name.setdefault(declaration.qualified_name, []).append(
+            declaration
+        )
+
+    merged: list[Declaration] = []
+    diagnostics: list[ParseDiagnostic] = []
+    for declaration in api_declarations:
+        candidates = [
+            candidate
+            for candidate in implementations_by_name.get(
+                declaration.qualified_name, []
+            )
+            if candidate.kind == declaration.kind
+        ]
+        matches = [
+            candidate
+            for candidate in candidates
+            if candidate.signature_key == declaration.signature_key
+        ]
+        if len(matches) == 1:
+            implementation = matches[0]
+            merged.append(
+                replace(
+                    declaration,
+                    docstring=implementation.docstring or declaration.docstring,
+                    source_path=implementation.source_path,
+                    line=implementation.line,
+                )
+            )
+        else:
+            merged.append(declaration)
+            if candidates:
+                message = (
+                    f"Could not unambiguously match the implementation of "
+                    f"{declaration.qualified_name!r} to its .pxd declaration."
+                )
+                diagnostics.append(
+                    ParseDiagnostic(
+                        code="implementation-signature-mismatch",
+                        severity="warning",
+                        message=message,
+                        source_path=implementation_path,
+                        line=candidates[0].line,
+                        column=None,
+                        raw_message=message,
+                    )
+                )
+    return merged, diagnostics
+
+
+def _parse_diagnostics(
+    raw_text: str,
+    source_path: Path,
+    error_count: int,
+    pipeline_error: Exception | None,
+) -> tuple[ParseDiagnostic, ...]:
+    diagnostics: list[ParseDiagnostic] = []
+    for match in _DIAGNOSTIC_LOCATION.finditer(raw_text):
+        prefix = match.group("prefix")
+        severity: DiagnosticSeverity = (
+            "warning" if prefix == "warning: " else "note" if prefix else "error"
+        )
+        diagnostics.append(
+            ParseDiagnostic(
+                code="cython-compiler-diagnostic",
+                severity=severity,
+                message=match.group("message"),
+                source_path=Path(match.group("path")).resolve(),
+                line=int(match.group("line")),
+                column=int(match.group("column")),
+                raw_message=match.group(0),
+            )
+        )
+
+    has_error = any(diagnostic.severity == "error" for diagnostic in diagnostics)
+    if pipeline_error is not None and not has_error:
+        position = getattr(pipeline_error, "position", None)
+        error_path, line = _position_location(position)
+        diagnostics.append(
+            ParseDiagnostic(
+                code="cython-compiler-error",
+                severity="error",
+                message=str(getattr(pipeline_error, "message_only", pipeline_error)),
+                source_path=error_path or source_path,
+                line=line,
+                column=position[2] if position else None,
+                raw_message=str(pipeline_error),
+            )
+        )
+        has_error = True
+
+    if error_count and not has_error:
+        diagnostics.append(
+            ParseDiagnostic(
+                code="cython-compiler-error",
+                severity="error",
+                message=f"Cython reported {error_count} error(s) without a located diagnostic.",
+                source_path=source_path,
+                line=None,
+                column=None,
+                raw_message=raw_text,
+            )
+        )
+    return tuple(diagnostics)
+
+
+def _context_source_files(context: Any, primary_source: Path) -> tuple[Path, ...]:
+    source_files = {primary_source.resolve()}
+    for pxd_nodes, _scope in context.pxds.values():
+        source_path, _line = _node_location(pxd_nodes)
+        if source_path is not None:
+            source_files.add(source_path)
+    return tuple(sorted(source_files))
+
+
+def _count_declarations(
+    declarations: list[Declaration] | tuple[Declaration, ...],
+) -> tuple[tuple[str, int], ...]:
+    counts = {kind: 0 for kind in ("function", "extension_type", "field")}
+    for declaration in declarations:
+        counts[declaration.kind] += 1
+    return tuple(sorted(counts.items()))

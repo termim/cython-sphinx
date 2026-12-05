@@ -1,0 +1,19 @@
+"""Sphinx extension registration."""
+
+from __future__ import annotations
+
+from sphinx.application import Sphinx
+from sphinx.util import logging
+
+from cython_sphinx_plugin.sphinx.config import register_config
+
+logger = logging.getLogger(__name__)
+
+
+def setup(app: Sphinx) -> dict[str, object]:
+    """Register the Cython documentation extension."""
+    logger.debug("Registering the Cython Sphinx extension")
+    register_config(app)
+    metadata: dict[str, object] = {"version": "0.1.0"}
+    logger.debug("Registered the Cython Sphinx extension: %s", metadata)
+    return metadata
