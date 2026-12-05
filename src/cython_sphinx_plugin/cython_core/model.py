@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-DeclarationKind = Literal["function", "extension_type", "field"]
+DeclarationKind = Literal["function", "python_class", "extension_type", "field"]
 DiagnosticSeverity = Literal["error", "warning", "note"]
 
 

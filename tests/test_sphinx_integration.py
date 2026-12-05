@@ -218,6 +218,44 @@ def test_serial_and_parallel_builds_have_equivalent_targets_and_references(
     assert references(serial_guide)
 
 
+def test_python_classes_functions_and_cross_references(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files={
+            "sample.pyx": (
+                "def greet(name: str) -> str:\n"
+                '    """Greet someone."""\n'
+                "    return name\n"
+                "\n"
+                "class Widget:\n"
+                '    """A Python class."""\n'
+                "    def close(self):\n"
+                '        """Close it."""\n'
+                "        pass\n"
+            )
+        },
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. autocython:: sample\n"
+                "   :members: Widget, greet\n\n"
+                "See :cython:class:`sample.Widget` and "
+                ":cython:func:`sample.Widget.close`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    assert "sample.greet" in html
+    assert "sample.Widget" in html
+    assert "sample.Widget.close" in html
+    assert re.search(r'href="[^"]*#cython-class-[^"]+"', html)
+    assert re.search(r'href="[^"]*#cython-function-[^"]+"', html)
+
+
 def test_duplicate_cython_targets_emit_a_warning(make_sphinx_project) -> None:
     project = make_sphinx_project(
         cython_files={"sample.pxd": "cpdef int answer(int value)\n"},

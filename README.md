@@ -31,7 +31,8 @@ The extension documents that declaration without importing `demo`.
 ## Features
 
 - Uses `.pxd` declarations as the API when matching `.pyx` implementations exist.
-- Documents Cython functions, extension types, and fields with stable cross-references.
+- Documents Cython functions, extension types, fields, and Python functions/classes
+  declared in `.pyx` sources with stable cross-references.
 - Filters underscore-prefixed and `extern` declarations by default; opt in per directive.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
 

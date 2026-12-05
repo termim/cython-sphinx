@@ -101,7 +101,7 @@ def _select_members(
     selected_types = {
         declaration.qualified_name
         for declaration in declarations
-        if declaration.kind == "extension_type"
+        if declaration.kind in ("extension_type", "python_class")
         and declaration.qualified_name in selected_names
     }
     selected = tuple(
@@ -128,7 +128,7 @@ def _matches_member(qualified_name: str, member: str) -> bool:
 def _declaration_counts(
     declarations: tuple[Declaration, ...],
 ) -> tuple[tuple[str, int], ...]:
-    kinds = ("function", "extension_type", "field")
+    kinds = ("function", "python_class", "extension_type", "field")
     return tuple(
         (kind, sum(declaration.kind == kind for declaration in declarations))
         for kind in kinds

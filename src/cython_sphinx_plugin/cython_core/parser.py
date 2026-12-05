@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from Cython.Compiler import Main, Options, Pipeline
-from Cython.Compiler.Nodes import CClassDefNode, CFuncDefNode
+from Cython.Compiler.Nodes import (
+    CClassDefNode,
+    CFuncDefNode,
+    DefNode,
+    PyClassDefNode,
+)
 from Cython.Compiler.Scanning import FileSourceDescriptor
 
 from cython_sphinx_plugin.cython_core.model import (
@@ -27,6 +33,8 @@ _DIAGNOSTIC_LOCATION = re.compile(
     r"(?P<path>.+?):(?P<line>\d+):(?P<column>\d+): (?P<message>.*)$",
     re.MULTILINE,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def parse_module_sources(
@@ -194,7 +202,7 @@ def _parse_file(
     if hasattr(module_node, "scope"):
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
-            _declarations_from_tree(module_node, source_path)
+            _declarations_from_tree(module_node, source_path, module_name)
         )
     normalized_declarations = _deduplicate_declarations(declarations)
     parse_diagnostics = _parse_diagnostics(
@@ -319,12 +327,42 @@ def _declarations_from_scope(
 def _declarations_from_tree(
     module_node: Any,
     source_path: Path,
+    module_name: str,
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
 
     def visit(node: Any, member_parent: str | None = None) -> None:
         current_parent = member_parent
-        if isinstance(node, CClassDefNode):
+        if isinstance(node, PyClassDefNode):
+            entry = getattr(node, "entry", None)
+            position_path, line = _node_location(node)
+            if position_path == source_path and line is not None:
+                qualified_name = (
+                    str(entry.qualified_name)
+                    if entry is not None
+                    else f"{module_name}.{node.name}"
+                )
+                declarations.append(
+                    Declaration(
+                        qualified_name=qualified_name,
+                        kind="python_class",
+                        signature=f"class {node.name}",
+                        type_spelling=None,
+                        docstring=_text(getattr(node, "doc", None)),
+                        visibility=str(getattr(node, "visibility", "public")),
+                        source_path=source_path,
+                        line=line,
+                        member_parent=member_parent,
+                    )
+                )
+                current_parent = qualified_name
+                logger.debug(
+                    "Extracted Python class %s from %s:%d",
+                    qualified_name,
+                    source_path,
+                    line,
+                )
+        elif isinstance(node, CClassDefNode):
             entry = getattr(node, "entry", None)
             position_path, line = _node_location(node)
             if entry is not None and position_path == source_path and line is not None:
@@ -342,6 +380,34 @@ def _declarations_from_tree(
                     )
                 )
                 current_parent = qualified_name
+        elif isinstance(node, DefNode):
+            entry = getattr(node, "entry", None)
+            position_path, line = _node_location(node)
+            if entry is not None and position_path == source_path and line is not None:
+                function_type = getattr(node, "type", None)
+                if function_type is None:
+                    qualified_name = str(entry.qualified_name)
+                    declarations.append(
+                        Declaration(
+                            qualified_name=qualified_name,
+                            kind="function",
+                            signature=_python_function_signature(node),
+                            type_spelling=None,
+                            docstring=_text(getattr(node, "doc", None)),
+                            visibility=str(getattr(node, "visibility", "public")),
+                            source_path=source_path,
+                            line=line,
+                            member_parent=member_parent,
+                            signature_key=("python",),
+                        )
+                    )
+                    logger.debug(
+                        "Extracted Python def %s from %s:%d",
+                        qualified_name,
+                        source_path,
+                        line,
+                    )
+            return
         elif isinstance(node, CFuncDefNode):
             entry = getattr(node, "entry", None)
             position_path, line = _node_location(node)
@@ -427,6 +493,111 @@ def _function_declaration(
         member_parent=member_parent,
         signature_key=signature_key,
     )
+
+
+def _python_function_signature(node: Any) -> str:
+    arguments: list[str] = []
+    saw_keyword_separator = False
+    positional_only_count = 0
+
+    for argument in getattr(node, "args", ()) or ():
+        name = _python_argument_name(argument)
+        if not name:
+            continue
+        if getattr(argument, "pos_only", False):
+            positional_only_count += 1
+        annotation = _python_expression_spelling(
+            getattr(argument, "annotation", None)
+        )
+        default = getattr(argument, "default", None)
+        if annotation:
+            name = f"{name}: {annotation}"
+        if default is not None:
+            name = f"{name}={_python_expression_spelling(default)}"
+        if getattr(argument, "pos_only", False):
+            arguments.append(name)
+            continue
+        if getattr(argument, "kw_only", False):
+            if not saw_keyword_separator:
+                arguments.append("*")
+                saw_keyword_separator = True
+            arguments.append(name)
+            continue
+        arguments.append(name)
+
+    positional_count = sum(
+        not getattr(argument, "kw_only", False)
+        for argument in getattr(node, "args", ()) or ()
+    )
+    if positional_only_count and positional_count:
+        arguments.insert(
+            positional_only_count,
+            "/",
+        )
+
+    star_arg = getattr(node, "star_arg", None)
+    if star_arg is not None:
+        name = _python_argument_name(star_arg)
+        annotation = _python_expression_spelling(
+            getattr(star_arg, "annotation", None)
+        )
+        if annotation:
+            name = f"{name}: {annotation}"
+        arguments.append(f"*{name}")
+
+    starstar_arg = getattr(node, "starstar_arg", None)
+    if starstar_arg is not None:
+        name = _python_argument_name(starstar_arg)
+        annotation = _python_expression_spelling(
+            getattr(starstar_arg, "annotation", None)
+        )
+        if annotation:
+            name = f"{name}: {annotation}"
+        arguments.append(f"**{name}")
+
+    entry = getattr(node, "entry", None)
+    function_name = str(
+        getattr(node, "name", None)
+        or getattr(entry, "name", "")
+    )
+    prefix = "async def" if getattr(node, "is_async_def", False) else "def"
+    signature = f"{prefix} {function_name}({', '.join(arguments)})"
+    return_annotation = _python_expression_spelling(
+        getattr(node, "return_type_annotation", None)
+    )
+    if return_annotation:
+        signature += f" -> {return_annotation}"
+    return signature
+
+
+def _python_argument_name(argument: Any) -> str:
+    name = getattr(argument, "name", None)
+    if name is not None:
+        return str(name)
+    entry = getattr(argument, "entry", None)
+    if entry is not None:
+        return str(getattr(entry, "name", "") or "")
+    return ""
+
+
+def _python_expression_spelling(expression: Any) -> str:
+    if expression is None:
+        return ""
+    for attribute in ("name", "value", "pymember"):
+        value = getattr(expression, attribute, None)
+        if value is not None:
+            return str(value)
+    string_node = getattr(expression, "string", None)
+    if string_node is not None:
+        return str(getattr(string_node, "value", string_node))
+    for attribute in ("arg", "expr", "constant_result"):
+        value = getattr(expression, attribute, None)
+        if value is not None:
+            spelling = _python_expression_spelling(value)
+            if spelling:
+                return spelling
+    spelling = str(expression).strip()
+    return "" if spelling in {"None", "<None>"} else spelling
 
 
 def _entry_location(entry: Any) -> tuple[Path | None, int | None]:
@@ -631,7 +802,10 @@ def _context_source_files(context: Any, primary_source: Path) -> tuple[Path, ...
 def _count_declarations(
     declarations: list[Declaration] | tuple[Declaration, ...],
 ) -> tuple[tuple[str, int], ...]:
-    counts = {kind: 0 for kind in ("function", "extension_type", "field")}
+    counts = {
+        kind: 0
+        for kind in ("function", "python_class", "extension_type", "field")
+    }
     for declaration in declarations:
         counts[declaration.kind] += 1
     return tuple(sorted(counts.items()))

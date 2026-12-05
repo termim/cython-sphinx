@@ -139,6 +139,81 @@ def test_nested_extension_members_are_selected_and_private_members_are_filtered(
     }
 
 
+def test_python_declarations_are_parsed_from_pyx(document_module, tmp_path: Path) -> None:
+    result = document_module(
+        {
+            "sample.pyx": (
+                "def greet(name: str, punctuation='!') -> str:\n"
+                '    """Greet someone."""\n'
+                "    return name + punctuation\n"
+                "\n"
+                "class Widget:\n"
+                '    """A Python class."""\n'
+                "    def close(self, timeout: int = 1) -> None:\n"
+                '        """Close it."""\n'
+                "        pass\n"
+                "\n"
+                "cdef class CContainer:\n"
+                "    def method(self, value=None):\n"
+                "        return value\n"
+            )
+        }
+    )
+
+    declarations = {item.qualified_name: item for item in result.declarations}
+    greet = declarations["sample.greet"]
+    widget = declarations["sample.Widget"]
+    close = declarations["sample.Widget.close"]
+    method = declarations["sample.CContainer.method"]
+
+    assert greet.kind == "function"
+    assert greet.signature == "def greet(name: str, punctuation=!) -> str"
+    assert greet.docstring == "Greet someone."
+    assert greet.source_path == (tmp_path / "cython/sample.pyx").resolve()
+    assert greet.line == 1
+
+    assert widget.kind == "python_class"
+    assert widget.signature == "class Widget"
+    assert widget.docstring == "A Python class."
+
+    assert close.kind == "function"
+    assert close.member_parent == "sample.Widget"
+    assert close.signature == "def close(self, timeout: int=1) -> None"
+    assert close.docstring == "Close it."
+
+    assert method.kind == "function"
+    assert method.member_parent == "sample.CContainer"
+
+
+def test_python_class_selection_includes_public_methods_only(document_module) -> None:
+    files = {
+        "sample.pyx": (
+            "class Widget:\n"
+            "    def close(self):\n"
+            "        pass\n"
+            "    def _hidden(self):\n"
+            "        pass\n"
+        )
+    }
+
+    default_result = document_module(files)
+    assert {item.qualified_name for item in default_result.declarations} == {
+        "sample.Widget",
+        "sample.Widget.close",
+    }
+
+    selected_result = document_module(files, members=("Widget",))
+    assert {item.qualified_name for item in selected_result.declarations} == {
+        "sample.Widget",
+        "sample.Widget.close",
+    }
+
+    private_result = document_module(files, include_private=True)
+    assert "sample.Widget._hidden" in {
+        item.qualified_name for item in private_result.declarations
+    }
+
+
 @pytest.mark.parametrize(
     ("include_private", "include_extern", "expected"),
     [

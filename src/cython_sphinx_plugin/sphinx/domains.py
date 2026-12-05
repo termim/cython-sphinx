@@ -112,7 +112,7 @@ class CythonObjectDescription(ObjectDescription[str]):
 
 
 class CythonDomain(Domain):
-    """Cross-reference domain for Cython functions, types, and fields."""
+    """Cross-reference domain for Cython and Python declarations."""
 
     name = "cython"
     label = "Cython"
@@ -120,16 +120,19 @@ class CythonDomain(Domain):
     initial_data: ClassVar[dict[str, Any]] = {"objects": {}}
     object_types = {
         "function": ObjType("Cython function", "func"),
+        "class": ObjType("Python class", "class"),
         "type": ObjType("Cython extension type", "type"),
         "field": ObjType("Cython field", "field"),
     }
     directives = {
         "function": CythonObjectDescription,
+        "class": CythonObjectDescription,
         "type": CythonObjectDescription,
         "field": CythonObjectDescription,
     }
     roles = {
         "func": XRefRole(fix_parens=True),
+        "class": XRefRole(),
         "type": XRefRole(),
         "field": XRefRole(),
     }

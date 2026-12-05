@@ -1,0 +1,18 @@
+from pathlib import Path
+import sys
+
+
+project_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project_root / "src"))
+
+project = "Cython Sphinx Plugin"
+root_doc = "index"
+extensions = ["myst_parser", "cython_sphinx_plugin"]
+source_suffix = {
+    ".rst": "restructuredtext",
+    ".md": "markdown",
+}
+suppress_warnings = ["myst.xref_missing"]
+cython_source_roots = [str(project_root / "src")]
+cython_include_dirs = [str(project_root / "include")]
+html_theme = "alabaster"

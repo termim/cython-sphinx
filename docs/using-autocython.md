@@ -5,16 +5,18 @@
 ## Supported Declarations
 
 The parser-backed directive documents Cython `cdef` and `cpdef` functions,
-extension types, and their fields. It reads source declarations; it does not
-import the module or perform full Cython compilation and semantic analysis.
+extension types, and fields. It also documents module-level Python `def`
+functions, Python classes and their methods, and Python `def` methods declared
+inside `cdef` classes in `.pyx` sources. It reads source declarations; it does
+not import the module or perform full Cython compilation and semantic analysis.
 
 ```rst
 .. autocython:: package.geometry
 ```
 
 This emits all eligible declarations from the resolved source. Use `:members:`
-to select comma-separated names; a selected extension type includes its
-documentable members. `*` selects all declarations:
+to select comma-separated names; a selected extension type or Python class
+includes its documentable members. `*` selects all declarations:
 
 ```rst
 .. autocython:: package.geometry
@@ -36,11 +38,12 @@ Use only the option needed for a page. Enabling one does not enable the other.
 
 ## Cross-References
 
-The `cython` domain provides function, type, and field targets. Link to fully
-qualified names with these roles:
+The `cython` domain provides function, Python class, extension type, and field
+targets. Link to fully qualified names with these roles:
 
 ```rst
 See :cython:func:`package.geometry.distance`,
+:cython:class:`package.geometry.Shape`,
 :cython:type:`package.geometry.Point`, and
 :cython:field:`package.geometry.Point.x`.
 ```

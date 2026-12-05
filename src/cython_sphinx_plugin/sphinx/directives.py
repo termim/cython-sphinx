@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 _KIND_DIRECTIVES = {
     "function": "function",
+    "python_class": "class",
     "extension_type": "type",
     "field": "field",
 }
