@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "cython-sphinx-plugin"
 version = "0.1.0"
 description = "Sphinx documentation support for Cython declarations"
 requires-python = ">=3.11"
+license = "BSD-2-Clause"
+license-files = ["LICENSE"]
 dependencies = [
     "Cython>3.0",
     "Sphinx>=9.0.4",
@@ -17,7 +19,7 @@ dev = [
     "build>=1.2",
     "myst-parser>=4",
     "pytest>=8.3",
-    "setuptools>=75",
+    "setuptools>=77",
     "wheel",
 ]
 

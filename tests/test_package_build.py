@@ -17,6 +17,7 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     package_root = tmp_path / "package"
     package_root.mkdir()
     shutil.copy2(PROJECT_ROOT / "pyproject.toml", package_root / "pyproject.toml")
+    shutil.copy2(PROJECT_ROOT / "LICENSE", package_root / "LICENSE")
     shutil.copytree(PROJECT_ROOT / "src", package_root / "src")
     dist = tmp_path / "dist"
     environment = os.environ.copy()
@@ -49,6 +50,15 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     with zipfile.ZipFile(wheel) as archive:
         assert "cython_sphinx_plugin/sphinx/domains.py" in archive.namelist()
         assert "cython_sphinx_plugin/services/cython_documentation_service.py" in archive.namelist()
+        license_metadata = next(
+            name for name in archive.namelist() if name.endswith(".dist-info/METADATA")
+        )
+        metadata = archive.read(license_metadata).decode("utf-8")
+        assert "License-Expression: BSD-2-Clause" in metadata
+        assert any(
+            name.endswith(".dist-info/licenses/LICENSE")
+            for name in archive.namelist()
+        )
     with tarfile.open(source_distribution, "r:gz") as archive:
         names = archive.getnames()
     assert any(name.endswith("/src/cython_sphinx_plugin/sphinx/domains.py") for name in names)
@@ -56,3 +66,4 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
         name.endswith("/src/cython_sphinx_plugin/services/cython_documentation_service.py")
         for name in names
     )
+    assert any(name.endswith("/LICENSE") for name in names)
