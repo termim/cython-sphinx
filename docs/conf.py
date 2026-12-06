@@ -5,6 +5,11 @@ import sys
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root / "src"))
 
+import cython_sphinx_plugin  # noqa: E402  (needs src on sys.path)
+
+release = cython_sphinx_plugin.__version__
+version = ".".join(release.split(".")[:2])
+
 project = "Cython Sphinx Plugin"
 root_doc = "index"
 extensions = ["myst_parser", "cython_sphinx_plugin"]

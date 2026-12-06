@@ -5,6 +5,7 @@ from __future__ import annotations
 from sphinx.application import Sphinx
 from sphinx.util import logging
 
+from cython_sphinx_plugin._metadata import __version__
 from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import register_directives
 from cython_sphinx_plugin.sphinx.domains import register_domain
@@ -19,7 +20,7 @@ def setup(app: Sphinx) -> dict[str, object]:
     register_domain(app)
     register_directives(app)
     metadata: dict[str, object] = {
-        "version": "0.1.0",
+        "version": __version__,
         "parallel_read_safe": True,
     }
     logger.debug("Registered the Cython Sphinx extension: %s", metadata)
