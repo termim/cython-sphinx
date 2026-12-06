@@ -473,3 +473,132 @@ def test_malformed_cython_domain_signature_emits_a_located_warning(
     assert result.returncode == 0, diagnostics
     assert "Malformed Cython function signature" in diagnostics
     assert "index.rst:4" in diagnostics
+
+
+MYST_SAMPLE_PYX = (
+    "cpdef int answer(int value):\n"
+    '    """Return the answer."""\n'
+    "    return value\n"
+    "\n"
+    "cdef class Point:\n"
+    '    """A point."""\n'
+    "    cdef public double x\n"
+    "\n"
+    "class Widget:\n"
+    '    """A Python class."""\n'
+)
+
+
+def test_myst_page_renders_autocython_and_resolves_references(
+    make_sphinx_project,
+) -> None:
+    pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files={"sample.pyx": MYST_SAMPLE_PYX},
+        extensions=["myst_parser"],
+        pages={
+            "index.md": (
+                "# API\n\n"
+                "```{autocython} sample\n```\n\n"
+                "See {cython:func}`sample.answer`, {cython:type}`sample.Point` and "
+                "{cython:class}`sample.Widget`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    assert ".. cython:" not in html, "generated reStructuredText rendered as text"
+    for object_type in ("function", "type", "class"):
+        assert re.search(rf'href="[^"]*#cython-{object_type}-[^"]+"', html), (
+            f"no resolved {object_type} cross-reference in the MyST page"
+        )
+    assert "Return the answer." in html
+
+
+def test_duplicate_cython_targets_in_a_myst_page_emit_a_warning(
+    make_sphinx_project,
+) -> None:
+    pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files={"sample.pxd": "cpdef int answer(int value)\n"},
+        extensions=["myst_parser"],
+        pages={
+            "index.md": (
+                "# Declarations\n\n"
+                "```{autocython} sample\n```\n\n"
+                "```{autocython} sample\n```\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+
+    assert result.returncode == 0, diagnostics
+    assert "Duplicate Cython target sample.answer (function)" in diagnostics
+
+
+def test_rst_and_myst_pages_cross_reference_each_other_in_parallel(
+    make_sphinx_project,
+) -> None:
+    pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files={
+            "first.pyx": "cpdef int one(int value):\n    return value\n",
+            "second.pyx": "cpdef int two(int value):\n    return value\n",
+        },
+        extensions=["myst_parser"],
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. toctree::\n\n"
+                "   markdown\n\n"
+                ".. autocython:: first\n\n"
+                "See :cython:func:`second.two`.\n"
+            ),
+            "markdown.md": (
+                "# Markdown\n\n"
+                "```{autocython} second\n```\n\n"
+                "See {cython:func}`first.one`.\n"
+            ),
+        },
+    )
+
+    result = build_sphinx(project, workers=2, output_name="parallel")
+    assert_sphinx_success(result)
+    index = _html(project, build_name="parallel")
+    markdown = _html(project, "markdown.html", build_name="parallel")
+    assert re.search(r'href="markdown.html#cython-function-[^"]+"', index), index
+    assert re.search(r'href="index.html#cython-function-[^"]+"', markdown), markdown
+
+
+def test_myst_page_applies_members_and_signature_style_options(
+    make_sphinx_project,
+) -> None:
+    pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files={"sample.pyx": MYST_SAMPLE_PYX},
+        extensions=["myst_parser"],
+        pages={
+            "index.md": (
+                "# API\n\n"
+                "```{autocython} sample\n"
+                ":members: answer\n"
+                ":signature-style: short\n"
+                "```\n\n"
+                "See {cython:func}`sample.answer`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    assert re.search(r'href="[^"]*#cython-function-[^"]+"', html), html
+    assert "sample.answer" not in re.sub(r"<[^>]+>", "", html.split("See")[0]), (
+        "short signature style should display answer without the module path"
+    )
+    assert "Point" not in html, ":members: answer should exclude Point"
+    assert "Widget" not in html, ":members: answer should exclude Widget"

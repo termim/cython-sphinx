@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import ClassVar
 
-from docutils import nodes
-from docutils.parsers.rst import directives
+from docutils import languages, nodes
+from docutils.parsers.rst import directives, states
 from docutils.statemachine import StringList
 from sphinx.application import Sphinx
 from sphinx.util import logging
@@ -142,7 +143,23 @@ class AutoCython(SphinxDirective):
         generated = self._declaration_rst(result.declarations, signature_style)
         container = nodes.container()
         container.document = self.state.document
-        self.state.nested_parse(generated, self.content_offset, container)
+        if isinstance(self.state, states.RSTState):
+            self.state.nested_parse(generated, self.content_offset, container)
+        else:
+            # Markdown (MyST) pages parse nested content as Markdown, but the
+            # generated declarations are always reStructuredText.
+            logger.debug(
+                "[FIX] Parsing generated reStructuredText for %s with a "
+                "reStructuredText state machine (page parser state: %s)",
+                module_name,
+                type(self.state).__name__,
+            )
+            _parse_rst_into(generated, container, self.state.document)
+            logger.debug(
+                "[FIX] Parsed %d nodes for %s",
+                len(container.children),
+                module_name,
+            )
         return list(container.children)
 
     def _log_selection(self, result: CythonDocumentation) -> None:
@@ -231,6 +248,36 @@ class AutoCython(SphinxDirective):
                     )
             generated.append("", source, declaration.line)
         return generated
+
+
+def _parse_rst_into(
+    lines: StringList, node: nodes.Element, document: nodes.document
+) -> None:
+    """Parse reStructuredText lines into ``node`` of an existing document."""
+    # Mirrors the memo docutils' RSTStateMachine.run builds, so that targets and
+    # labels register on the page document exactly as RSTState.nested_parse does.
+    inliner = states.Inliner()
+    inliner.init_customizations(document.settings)
+    memo = SimpleNamespace(
+        document=document,
+        reporter=document.reporter,
+        language=languages.get_language(
+            document.settings.language_code, document.reporter
+        ),
+        title_styles=[],
+        section_level=0,
+        section_bubble_up_kludge=False,
+        inliner=inliner,
+    )
+    state_machine = states.NestedStateMachine(
+        state_classes=states.state_classes,
+        initial_state="Body",
+        debug=document.reporter.debug_flag,
+    )
+    try:
+        state_machine.run(lines, 0, memo=memo, node=node, match_titles=False)
+    finally:
+        state_machine.unlink()
 
 
 def _short_display_name(declaration: Declaration) -> str:

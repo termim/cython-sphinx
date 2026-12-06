@@ -24,6 +24,21 @@ members. `*` selects all declarations:
    :members: distance, Point
 ```
 
+## Markdown (MyST) Pages
+
+With [MyST](https://myst-parser.readthedocs.io/) enabled, use the directive in a Markdown
+page as a fenced block, with options as `:name:` lines:
+
+````md
+```{autocython} package.geometry
+:members: distance, Point
+```
+````
+
+The rendered declarations, targets, and cross-references are the same as in a
+reStructuredText page. Docstrings are always read as reStructuredText, also in Markdown
+pages.
+
 ## Visibility
 
 By default, underscore-prefixed names and declarations marked `extern` are excluded. The

@@ -7,9 +7,8 @@ Live Example
 This page documents a small Cython module with the extension itself. The output below is
 not a screenshot: it is rendered by ``autocython`` every time these docs are built.
 
-The page is written in reStructuredText. ``autocython`` generates reStructuredText, so in
-a Markdown (MyST) page wrap the directive in an ``{eval-rst}`` block, as with Sphinx
-autodoc.
+This page is written in reStructuredText; the directive works the same way in a Markdown
+(MyST) page, see :doc:`using-autocython`.
 
 The Sources
 -----------

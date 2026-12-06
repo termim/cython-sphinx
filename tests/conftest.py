@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -68,6 +68,7 @@ def make_sphinx_project(tmp_path: Path):
         python_files: Mapping[str, str] | None = None,
         pages: Mapping[str, str] | None = None,
         cython_signature_style: str | None = None,
+        extensions: Sequence[str] = (),
     ) -> Path:
         project = tmp_path / "sphinx-project"
         docs = project / "docs"
@@ -92,7 +93,7 @@ import sys
 
 sys.path.insert(0, {str(python_root)!r})
 
-extensions = ["sphinx.ext.autodoc", "cython_sphinx_plugin"]
+extensions = ["sphinx.ext.autodoc", "cython_sphinx_plugin", *{list(extensions)!r}]
 project = "Cython Sphinx test"
 root_doc = "index"
 cython_source_roots = [{str(cython_root)!r}]
