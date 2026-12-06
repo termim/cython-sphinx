@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     package_root.mkdir()
     shutil.copy2(PROJECT_ROOT / "pyproject.toml", package_root / "pyproject.toml")
     shutil.copy2(PROJECT_ROOT / "LICENSE", package_root / "LICENSE")
+    shutil.copy2(PROJECT_ROOT / "README.md", package_root / "README.md")
     shutil.copytree(PROJECT_ROOT / "src", package_root / "src")
     dist = tmp_path / "dist"
     environment = os.environ.copy()
@@ -70,6 +72,11 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
         metadata = archive.read(license_metadata).decode("utf-8")
         assert "License-Expression: BSD-2-Clause" in metadata
         assert f"\nVersion: {PRETEND_VERSION}\n" in metadata, metadata
+        assert "\nDescription-Content-Type: text/markdown\n" in metadata, metadata
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        assert metadata.rstrip().endswith(readme.rstrip()), (
+            "README.md is not the wheel's long description"
+        )
         assert any(
             name.endswith(".dist-info/licenses/LICENSE")
             for name in archive.namelist()
@@ -139,3 +146,13 @@ def test_sdist_from_tracked_files_ships_docs_example_and_skips_repo_files(
     for excluded in (".readthedocs.yaml", "AGENTS.md", "Makefile"):
         assert excluded not in names, f"{excluded} must not ship in the sdist"
     assert not any(name.startswith(".github/") for name in names), sorted(names)
+
+
+def test_readme_links_work_outside_the_repository() -> None:
+    """PyPI renders README.md as the long description, where relative links break."""
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    targets = re.findall(r"\]\(([^)\s]+)\)", readme)
+
+    assert targets, "README.md has no links"
+    relative = [target for target in targets if not target.startswith("https://")]
+    assert not relative, f"README.md links must be absolute https URLs: {relative}"

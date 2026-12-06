@@ -9,15 +9,16 @@ that runtime introspection cannot show.
 
 ## Quick Start
 
-Requires Python 3.11 or later. From a project checkout, install the extension:
+Requires Python 3.11 or later. Install the extension from PyPI:
 
 ```bash
-python -m pip install .
+python -m pip install cython-sphinx-plugin
 ```
 
 Enable the extension in `conf.py` and configure the directory containing your Cython
-modules; see [Getting Started](docs/getting-started.md) for a complete configuration
-example.
+modules; see
+[Getting Started](https://cython-sphinx-plugin.readthedocs.io/en/latest/getting-started.html)
+for a complete configuration example.
 
 Then add a directive to an `.rst` page:
 
@@ -42,16 +43,17 @@ extension documents that declaration without importing `demo`.
 
 The documentation is published at https://cython-sphinx-plugin.readthedocs.io/.
 
-| Guide                                        | Description                                             |
-| -------------------------------------------- | ------------------------------------------------------- |
-| [Getting Started](docs/getting-started.md)   | Install and configure a first Sphinx project            |
-| [Configuration](docs/configuration.md)       | Source paths and signature display                      |
-| [Using autocython](docs/using-autocython.md) | Declarations, display, and autodoc                      |
-| [Live Example](docs/example.rst)             | A sample module rendered by `autocython`                |
-| [Diagnostics](docs/diagnostics.md)           | Parser messages, cross-references, and rebuilds         |
-| [Reference](docs/reference.md)               | Every option, role, and configuration value             |
-| [Testing](docs/testing.md)                   | Run tests, build packages, CI, versioning, and releases |
+| Guide                                                                                           | Description                                             |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| [Getting Started](https://cython-sphinx-plugin.readthedocs.io/en/latest/getting-started.html)   | Install and configure a first Sphinx project            |
+| [Configuration](https://cython-sphinx-plugin.readthedocs.io/en/latest/configuration.html)       | Source paths and signature display                      |
+| [Using autocython](https://cython-sphinx-plugin.readthedocs.io/en/latest/using-autocython.html) | Declarations, display, and autodoc                      |
+| [Live Example](https://cython-sphinx-plugin.readthedocs.io/en/latest/example.html)              | A sample module rendered by `autocython`                |
+| [Diagnostics](https://cython-sphinx-plugin.readthedocs.io/en/latest/diagnostics.html)           | Parser messages, cross-references, and rebuilds         |
+| [Reference](https://cython-sphinx-plugin.readthedocs.io/en/latest/reference.html)               | Every option, role, and configuration value             |
+| [Testing](https://cython-sphinx-plugin.readthedocs.io/en/latest/testing.html)                   | Run tests, build packages, CI, versioning, and releases |
 
 ## License
 
-This project is licensed under the BSD 2-Clause License. See [LICENSE](LICENSE).
+This project is licensed under the BSD 2-Clause License. See
+[LICENSE](https://github.com/termim/cython-sphinx/blob/main/LICENSE).

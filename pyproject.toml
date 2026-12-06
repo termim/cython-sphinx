@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "cython-sphinx-plugin"
 dynamic = ["version"]
 description = "Sphinx documentation support for Cython declarations"
+readme = "README.md"
 authors = [{name = "Mikhail Terekhov", email = "termim@gmail.com"}]
 maintainers = [{name = "Mikhail Terekhov", email = "termim@gmail.com"}]
 requires-python = ">=3.11"
