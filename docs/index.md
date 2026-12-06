@@ -22,10 +22,10 @@ See the [Live Example](example.rst) for real output rendered by these docs.
 
 ## Quick Start
 
-Install the extension from a project checkout (Python 3.11 or later):
+Install the extension from PyPI (Python 3.11 or later):
 
 ```bash
-python -m pip install .
+python -m pip install cython-sphinx-plugin
 ```
 
 Enable it in `conf.py` and point it at your Cython sources:

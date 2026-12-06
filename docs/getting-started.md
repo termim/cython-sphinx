@@ -19,13 +19,14 @@ dependencies, not by a broader compatibility guarantee.
 
 ## Install
 
-Install from the repository root:
+Install the extension from PyPI:
 
 ```bash
-python -m pip install .
+python -m pip install cython-sphinx-plugin
 ```
 
-For development, install the test and build tools as well:
+To work on the extension itself, install it from a checkout of the repository with the
+test and build tools; see [Testing](testing.md):
 
 ```bash
 python -m pip install -e ".[dev]"
