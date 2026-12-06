@@ -40,6 +40,7 @@ exists:
 | Command                         | Runs                                         |
 | ------------------------------- | -------------------------------------------- |
 | `make install`                  | Editable install with dev dependencies       |
+| `make version`                  | Git-derived and installed package versions   |
 | `make test` / `make test-cover` | Test suite / with coverage                   |
 | `make docs`                     | Sphinx HTML build with `-W`                  |
 | `make build`                    | Wheel and sdist into `dist/`                 |
@@ -52,14 +53,31 @@ Run `make help` to list every target.
 
 GitHub Actions workflows live in `.github/workflows/`:
 
-| Workflow       | Trigger                               | What it checks                                                                                   |
-| -------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `tests.yml`    | Push to `main`, pull requests         | `pytest` with coverage on Python 3.11 and 3.15                                                   |
-| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                                         |
-| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                                            |
-| `publish.yml`  | Tag `v*`                              | Tests, a check that the tag matches the `pyproject.toml` version, then build and publish to PyPI |
+| Workflow       | Trigger                               | What it checks                                                                     |
+| -------------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `tests.yml`    | Push to `main`, pull requests         | `pytest` with coverage on Python 3.11 and 3.15                                     |
+| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                           |
+| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                              |
+| `publish.yml`  | Tag `v*`                              | Tests, build, a check that the built version matches the tag, then publish to PyPI |
 
-To release, set `version` in `pyproject.toml`, then push a matching tag such as `v1.0.0`.
+## Versioning and Releases
+
+The package version comes from git tags through `setuptools_scm`; `pyproject.toml` has no
+static version. At runtime, `cython_sphinx_plugin.__version__`, the Sphinx extension
+metadata, and the documentation `release` all read the installed distribution's version.
+
+| Checkout state          | Version                           |
+| ----------------------- | --------------------------------- |
+| On tag `v1.0.0`, clean  | `1.0.0`                           |
+| N commits after the tag | `1.0.0.postN+g<hash>`             |
+| Uncommitted changes     | adds `.d<date>` to the local part |
+| No tags yet             | `0.0.postN+g<hash>`               |
+
+To release, push a tag such as `v1.0.0` from a clean checkout of the commit to publish.
+The publish workflow fails if the built version differs from the tag.
+
+An editable install records the version when it is installed. Run `make install` again
+after committing or tagging to refresh it; `make version` shows both values.
 
 ## See Also
 

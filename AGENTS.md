@@ -42,6 +42,7 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `pyproject.toml`                                                    | Package metadata, dependencies, pytest settings                               |
 | `Makefile`                                                          | Dev commands: `make test`, `make docs`, `make build`, `make ci` (`make help`) |
+| `src/cython_sphinx_plugin/_metadata.py`                             | `__version__` from installed metadata (setuptools_scm git-tag version)        |
 | `src/cython_sphinx_plugin/sphinx/setup.py`                          | Sphinx `setup()`: registers config, domain, directives                        |
 | `src/cython_sphinx_plugin/sphinx/config.py`                         | `cython_*` config values and search-path resolution                           |
 | `src/cython_sphinx_plugin/sphinx/directives.py`                     | `autocython` directive                                                        |
