@@ -55,14 +55,14 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 
 ## Documentation
 
-| Document         | Path                       | Description                              |
-| ---------------- | -------------------------- | ---------------------------------------- |
-| README           | `README.md`                | Project landing page                     |
-| Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup      |
-| Configuration    | `docs/configuration.md`    | Source paths and signature display       |
-| Using autocython | `docs/using-autocython.md` | Declarations, display, and autodoc       |
-| Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds |
-| Testing          | `docs/testing.md`          | Test and package-build commands          |
+| Document         | Path                       | Description                                 |
+| ---------------- | -------------------------- | ------------------------------------------- |
+| README           | `README.md`                | Project landing page                        |
+| Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup         |
+| Configuration    | `docs/configuration.md`    | Source paths and signature display          |
+| Using autocython | `docs/using-autocython.md` | Declarations, display, and autodoc          |
+| Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds    |
+| Testing          | `docs/testing.md`          | Tests, builds, CI, versioning, and releases |
 
 ## AI Context Files
 

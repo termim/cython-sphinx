@@ -53,12 +53,12 @@ Run `make help` to list every target.
 
 GitHub Actions workflows live in `.github/workflows/`:
 
-| Workflow       | Trigger                               | What it checks                                                                     |
-| -------------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
-| `tests.yml`    | Push to `main`, pull requests         | `pytest` with coverage on Python 3.11 and 3.15                                     |
-| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                           |
-| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                              |
-| `publish.yml`  | Tag `v*`                              | Tests, build, a check that the built version matches the tag, then publish to PyPI |
+| Workflow       | Trigger                               | What it checks                                                                                              |
+| -------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `tests.yml`    | Push to `main`, pull requests         | `pytest` with coverage on Python 3.11 and 3.15                                                              |
+| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                                                    |
+| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                                                       |
+| `publish.yml`  | Tag `v*`                              | Tests, build, a check that the built version matches the tag, publish to PyPI, then create a GitHub release |
 
 ## Versioning and Releases
 
@@ -75,6 +75,11 @@ metadata, and the documentation `release` all read the installed distribution's 
 
 To release, push a tag such as `v1.0.0` from a clean checkout of the commit to publish.
 The publish workflow fails if the built version differs from the tag.
+
+After the PyPI upload succeeds, the workflow creates a GitHub release for the tag. It uses
+GitHub's generated release notes and attaches the wheel and sdist. Tags with a pre-release
+or dev part (`a`, `b`, `rc`, `.dev`, for example `v1.1.0rc1`) are marked as pre-releases.
+Re-running the job for an existing release re-uploads the files instead of failing.
 
 An editable install records the version when it is installed. Run `make install` again
 after committing or tagging to refresh it; `make version` shows both values.

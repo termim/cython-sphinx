@@ -3,9 +3,9 @@
 > Document Cython declarations in Sphinx without importing them for discovery.
 
 The extension reads Cython source through Cython's compiler parser and exposes
-declarations through an `autocython` directive and the `cython` cross-reference
-domain. Keep Sphinx autodoc for importable Python APIs and use this extension for
-declarations that runtime introspection cannot show.
+declarations through an `autocython` directive and the `cython` cross-reference domain.
+Keep Sphinx autodoc for importable Python APIs and use this extension for declarations
+that runtime introspection cannot show.
 
 ## Quick Start
 
@@ -15,9 +15,9 @@ Requires Python 3.11 or later. From a project checkout, install the extension:
 python -m pip install .
 ```
 
-Enable the extension in `conf.py` and configure the directory containing your
-Cython modules; see [Getting Started](docs/getting-started.md) for a complete
-configuration example.
+Enable the extension in `conf.py` and configure the directory containing your Cython
+modules; see [Getting Started](docs/getting-started.md) for a complete configuration
+example.
 
 Then add a directive to an `.rst` page:
 
@@ -25,8 +25,8 @@ Then add a directive to an `.rst` page:
 .. autocython:: demo
 ```
 
-For example, `../src/demo.pxd` can declare `cpdef int add(int left, int right)`.
-The extension documents that declaration without importing `demo`.
+For example, `../src/demo.pxd` can declare `cpdef int add(int left, int right)`. The
+extension documents that declaration without importing `demo`.
 
 ## Features
 
@@ -40,13 +40,13 @@ The extension documents that declaration without importing `demo`.
 
 ## Documentation
 
-| Guide | Description |
-|-------|-------------|
-| [Getting Started](docs/getting-started.md) | Install and configure a first Sphinx project |
-| [Configuration](docs/configuration.md) | Source paths and signature display |
-| [Using autocython](docs/using-autocython.md) | Declarations, display, and autodoc |
-| [Diagnostics](docs/diagnostics.md) | Parser messages, cross-references, and rebuilds |
-| [Testing](docs/testing.md) | Run tests and build package distributions |
+| Guide                                        | Description                                             |
+| -------------------------------------------- | ------------------------------------------------------- |
+| [Getting Started](docs/getting-started.md)   | Install and configure a first Sphinx project            |
+| [Configuration](docs/configuration.md)       | Source paths and signature display                      |
+| [Using autocython](docs/using-autocython.md) | Declarations, display, and autodoc                      |
+| [Diagnostics](docs/diagnostics.md)           | Parser messages, cross-references, and rebuilds         |
+| [Testing](docs/testing.md)                   | Run tests, build packages, CI, versioning, and releases |
 
 ## License
 
