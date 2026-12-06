@@ -40,12 +40,16 @@ extension documents that declaration without importing `demo`.
 
 ## Documentation
 
+The documentation is published at https://cython-sphinx-plugin.readthedocs.io/.
+
 | Guide                                        | Description                                             |
 | -------------------------------------------- | ------------------------------------------------------- |
 | [Getting Started](docs/getting-started.md)   | Install and configure a first Sphinx project            |
 | [Configuration](docs/configuration.md)       | Source paths and signature display                      |
 | [Using autocython](docs/using-autocython.md) | Declarations, display, and autodoc                      |
+| [Live Example](docs/example.rst)             | A sample module rendered by `autocython`                |
 | [Diagnostics](docs/diagnostics.md)           | Parser messages, cross-references, and rebuilds         |
+| [Reference](docs/reference.md)               | Every option, role, and configuration value             |
 | [Testing](docs/testing.md)                   | Run tests, build packages, CI, versioning, and releases |
 
 ## License

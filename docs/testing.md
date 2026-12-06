@@ -1,4 +1,4 @@
-[← Previous Page](diagnostics.md) · [Back to README](../README.md)
+[← Previous Page](reference.md) · [Back to README](../README.md)
 
 # Testing
 

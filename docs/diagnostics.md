@@ -1,5 +1,5 @@
-[← Previous Page](using-autocython.md) · [Back to README](../README.md) ·
-[Next Page →](testing.md)
+[← Previous Page](example.rst) · [Back to README](../README.md) ·
+[Next Page →](reference.md)
 
 # Diagnostics and Rebuilds
 

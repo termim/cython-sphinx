@@ -27,7 +27,7 @@ src/
     ├── services/      # Source resolution and documentation assembly; no Sphinx imports
     └── sphinx/        # setup(), config values, autocython directive, cython domain
 tests/                 # Parser, source-resolver, Sphinx integration, package-build, publish-workflow tests
-docs/                  # MyST user guides (docs/_build/ is generated output)
+docs/                  # MyST user guides, example.rst + example/ live autocython sample (docs/_build/ is generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
 .claude/skills/        # aif* workflow skills plus project skills (sphinx-extension, cython-compiler)
@@ -61,7 +61,9 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup         |
 | Configuration    | `docs/configuration.md`    | Source paths and signature display          |
 | Using autocython | `docs/using-autocython.md` | Declarations, display, and autodoc          |
+| Live Example     | `docs/example.rst`         | Sample module rendered by autocython        |
 | Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds    |
+| Reference        | `docs/reference.md`        | Every option, role, and config value        |
 | Testing          | `docs/testing.md`          | Tests, builds, CI, versioning, and releases |
 
 ## AI Context Files

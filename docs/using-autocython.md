@@ -1,5 +1,5 @@
 [← Previous Page](configuration.md) · [Back to README](../README.md) ·
-[Next Page →](diagnostics.md)
+[Next Page →](example.rst)
 
 # Using `autocython`
 
