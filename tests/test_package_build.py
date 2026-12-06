@@ -12,6 +12,8 @@ from pathlib import Path
 
 from support import PROJECT_ROOT
 
+PRETEND_VERSION = "1.2.3"
+
 
 def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     package_root = tmp_path / "package"
@@ -21,6 +23,9 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     shutil.copytree(PROJECT_ROOT / "src", package_root / "src")
     dist = tmp_path / "dist"
     environment = os.environ.copy()
+    # The copied tree has no .git, so setuptools_scm needs an explicit version.
+    environment["SETUPTOOLS_SCM_PRETEND_VERSION"] = PRETEND_VERSION
+    environment.pop("SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CYTHON_SPHINX_PLUGIN", None)
     command = [
         sys.executable,
         "-P",
@@ -45,8 +50,15 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
         f"Package build failed with exit code {result.returncode}.\n{diagnostics}"
     )
 
+    dist_names = sorted(path.name for path in dist.iterdir())
     wheel = next(dist.glob("*.whl"))
     source_distribution = next(dist.glob("*.tar.gz"))
+    assert wheel.name.startswith(f"cython_sphinx_plugin-{PRETEND_VERSION}-"), (
+        f"Unexpected wheel name; built {dist_names}.\n{diagnostics}"
+    )
+    assert source_distribution.name == f"cython_sphinx_plugin-{PRETEND_VERSION}.tar.gz", (
+        f"Unexpected sdist name; built {dist_names}.\n{diagnostics}"
+    )
     with zipfile.ZipFile(wheel) as archive:
         assert "cython_sphinx_plugin/sphinx/domains.py" in archive.namelist()
         assert "cython_sphinx_plugin/services/cython_documentation_service.py" in archive.namelist()
@@ -55,6 +67,7 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
         )
         metadata = archive.read(license_metadata).decode("utf-8")
         assert "License-Expression: BSD-2-Clause" in metadata
+        assert f"\nVersion: {PRETEND_VERSION}\n" in metadata, metadata
         assert any(
             name.endswith(".dist-info/licenses/LICENSE")
             for name in archive.namelist()

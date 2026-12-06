@@ -42,8 +42,9 @@ install: ## Install the package in editable mode with dev dependencies
 	$(PYTHON) -m pip install -e ".[dev]"
 
 .PHONY: version
-version: ## Show package version (pyproject.toml) and git describe
-	@echo "pyproject: $$($(PY) -c 'import tomllib;print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+version: ## Show git-derived (setuptools_scm) and installed package versions
+	@echo "scm:       $$($(PY) -m setuptools_scm)"
+	@echo "installed: $$($(PY) -c 'import importlib.metadata as m;print(m.version("cython-sphinx-plugin"))')"
 	@echo "git:       $(VERSION) ($(COMMIT))"
 
 ##@ Testing
