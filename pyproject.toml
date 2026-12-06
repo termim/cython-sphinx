@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "cython-sphinx-plugin"
 version = "0.1.0"
 description = "Sphinx documentation support for Cython declarations"
+authors = [{name = "Mikhail Terekhov", email = "termim@gmail.com"}]
+maintainers = [{name = "Mikhail Terekhov", email = "termim@gmail.com"}]
 requires-python = ">=3.11"
 license = "BSD-2-Clause"
 license-files = ["LICENSE"]
@@ -13,6 +15,11 @@ dependencies = [
     "Cython>3.0",
     "Sphinx>=9.0.4",
 ]
+
+[project.urls]
+homepage = "https://github.com/termim/cython-sphinx"
+repository = "https://github.com/termim/cython-sphinx"
+"Bug Tracker" = "https://github.com/termim/cython-sphinx/issues"
 
 [project.optional-dependencies]
 dev = [
