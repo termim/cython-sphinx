@@ -122,7 +122,8 @@ def test_release_step_script_uses_environment_only() -> None:
 
     assert "GH_TOKEN" in step.get("env", {}), f"{RELEASE_STEP} must set GH_TOKEN"
     assert "${{" not in script, f"{RELEASE_STEP} script must read values from env only"
-    for fragment in ("gh release create", "--generate-notes", "--verify-tag", "dist/*", "--clobber"):
+    fragments = ("gh release create", "--generate-notes", "--verify-tag", "dist/*", "--clobber")
+    for fragment in fragments:
         assert fragment in script, f"{RELEASE_STEP} script is missing {fragment!r}"
 
 
