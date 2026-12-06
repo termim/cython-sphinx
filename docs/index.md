@@ -7,6 +7,7 @@
 getting-started
 configuration
 using-autocython
+example
 diagnostics
 testing
 ```

@@ -18,6 +18,7 @@ source_suffix = {
     ".md": "markdown",
 }
 suppress_warnings = ["myst.xref_missing"]
-cython_source_roots = [str(project_root / "src")]
-cython_include_dirs = [str(project_root / "include")]
+example_root = Path(__file__).resolve().parent / "example"
+cython_source_roots = [str(example_root)]
+cython_include_dirs = [str(example_root)]
 html_theme = "alabaster"
