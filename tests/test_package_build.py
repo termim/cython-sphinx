@@ -10,6 +10,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from support import PROJECT_ROOT
 
 PRETEND_VERSION = "1.2.3"
@@ -80,3 +82,60 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
         for name in names
     )
     assert any(name.endswith("/LICENSE") for name in names)
+
+
+def test_sdist_from_tracked_files_ships_docs_example_and_skips_repo_files(
+    tmp_path: Path,
+) -> None:
+    """Build the sdist the way a release does: from git-tracked files plus MANIFEST.in."""
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not available")
+    tracked = subprocess.run(
+        [git, "ls-files", "-z"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    package_root = tmp_path / "package"
+    for relative in filter(None, tracked):
+        source = PROJECT_ROOT / relative
+        if source.is_file():
+            target = package_root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    # setuptools_scm lists sdist files with `git ls-files`, so the copy needs an index.
+    subprocess.run([git, "init", "-q"], cwd=package_root, check=True)
+    subprocess.run([git, "add", "-A"], cwd=package_root, check=True)
+    dist = tmp_path / "dist"
+    environment = os.environ.copy()
+    environment["SETUPTOOLS_SCM_PRETEND_VERSION"] = PRETEND_VERSION
+    environment.pop("SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CYTHON_SPHINX_PLUGIN", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-P",
+            "-m",
+            "build",
+            "--no-isolation",
+            "--sdist",
+            "--outdir",
+            str(dist),
+        ],
+        cwd=package_root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, f"sdist build failed.\n{result.stdout}{result.stderr}"
+
+    source_distribution = dist / f"cython_sphinx_plugin-{PRETEND_VERSION}.tar.gz"
+    with tarfile.open(source_distribution, "r:gz") as archive:
+        names = [name.split("/", 1)[-1] for name in archive.getnames()]
+    for expected in ("docs/example/geometry.pxd", "docs/example/geometry.pyx"):
+        assert expected in names, f"{expected} missing from sdist: {sorted(names)}"
+    for excluded in (".readthedocs.yaml", "AGENTS.md", "Makefile"):
+        assert excluded not in names, f"{excluded} must not ship in the sdist"
+    assert not any(name.startswith(".github/") for name in names), sorted(names)

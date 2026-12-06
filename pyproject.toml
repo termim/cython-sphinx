@@ -20,8 +20,12 @@ dependencies = [
 homepage = "https://github.com/termim/cython-sphinx"
 repository = "https://github.com/termim/cython-sphinx"
 "Bug Tracker" = "https://github.com/termim/cython-sphinx/issues"
+Documentation = "https://cython-sphinx-plugin.readthedocs.io/"
 
 [project.optional-dependencies]
+docs = [
+    "myst-parser>=4",
+]
 dev = [
     "build>=1.2",
     "myst-parser>=4",
