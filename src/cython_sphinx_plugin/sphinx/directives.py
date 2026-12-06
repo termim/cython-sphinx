@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import ClassVar
 
 from docutils import languages, nodes
 from docutils.parsers.rst import directives, states
-from docutils.statemachine import StringList
+from docutils.statemachine import StateMachine, StringList
 from sphinx.application import Sphinx
 from sphinx.util import logging
 from sphinx.util.docutils import SphinxDirective
@@ -142,24 +144,28 @@ class AutoCython(SphinxDirective):
 
         generated = self._declaration_rst(result.declarations, signature_style)
         container = nodes.container()
-        container.document = self.state.document
-        if isinstance(self.state, states.RSTState):
-            self.state.nested_parse(generated, self.content_offset, container)
-        else:
-            # Markdown (MyST) pages parse nested content as Markdown, but the
-            # generated declarations are always reStructuredText.
-            logger.debug(
-                "[FIX] Parsing generated reStructuredText for %s with a "
-                "reStructuredText state machine (page parser state: %s)",
-                module_name,
-                type(self.state).__name__,
-            )
-            _parse_rst_into(generated, container, self.state.document)
-            logger.debug(
-                "[FIX] Parsed %d nodes for %s",
-                len(container.children),
-                module_name,
-            )
+        document = self.state.document
+        container.document = document
+        # Report markup problems at the declaration's source line, not the page.
+        with _report_from(generated, document):
+            if isinstance(self.state, states.RSTState):
+                self.state.nested_parse(generated, 0, container)
+            else:
+                # Markdown (MyST) pages parse nested content as Markdown, but the
+                # generated declarations are always reStructuredText.
+                logger.debug(
+                    "Parsing generated reStructuredText for %s with a "
+                    "reStructuredText state machine (page parser state: %s)",
+                    module_name,
+                    type(self.state).__name__,
+                )
+                _parse_rst_into(generated, container, document)
+        logger.debug(
+            "Parsed %d nodes for %s; markup problems are reported against %s",
+            len(container.children),
+            module_name,
+            generated.source(0) if generated else "no source",
+        )
         return list(container.children)
 
     def _log_selection(self, result: CythonDocumentation) -> None:
@@ -248,6 +254,26 @@ class AutoCython(SphinxDirective):
                     )
             generated.append("", source, declaration.line)
         return generated
+
+
+@contextmanager
+def _report_from(lines: StringList, document: nodes.document) -> Iterator[None]:
+    """Locate reporter messages in ``lines`` while parsing them."""
+    # Same approach as sphinx.util.docutils.switch_source_input, but through the
+    # document's reporter, which every page parser (also MyST) shares.
+    # A page parser normally sets get_source_and_line; restore exactly what was there.
+    reporter = document.reporter
+    original = reporter.__dict__.get("get_source_and_line")
+    state_machine: StateMachine = StateMachine([], None)
+    state_machine.input_lines = lines
+    reporter.get_source_and_line = state_machine.get_source_and_line
+    try:
+        yield
+    finally:
+        if original is None:
+            del reporter.get_source_and_line
+        else:
+            reporter.get_source_and_line = original
 
 
 def _parse_rst_into(

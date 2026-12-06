@@ -602,3 +602,77 @@ def test_myst_page_applies_members_and_signature_style_options(
     )
     assert "Point" not in html, ":members: answer should exclude Point"
     assert "Widget" not in html, ":members: answer should exclude Widget"
+
+
+@pytest.mark.parametrize(
+    ("page_name", "page", "extensions"),
+    [
+        ("index.rst", "API\n===\n\n.. autocython:: broken\n", ()),
+        ("index.md", "# API\n\n```{autocython} broken\n```\n", ("myst_parser",)),
+    ],
+    ids=["rst", "myst"],
+)
+def test_docstring_markup_warning_points_at_the_cython_source_line(
+    make_sphinx_project, page_name: str, page: str, extensions: tuple[str, ...]
+) -> None:
+    if extensions:
+        pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files={
+            "broken.pyx": (
+                "cpdef int one(int value):\n"
+                '    """Return one.\n'
+                "\n"
+                "    *unclosed emphasis\n"
+                '    """\n'
+                "    return value\n"
+            )
+        },
+        extensions=list(extensions),
+        pages={page_name: page},
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+    warnings = [
+        line
+        for line in diagnostics.splitlines()
+        if "WARNING: Inline emphasis start-string" in line
+    ]
+
+    assert result.returncode == 0, diagnostics
+    assert warnings, diagnostics
+    assert all("broken.pyx:4: WARNING" in line for line in warnings), warnings
+
+
+def test_paired_source_docstring_warning_points_at_the_pyx_line(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files={
+            "paired.pxd": "cpdef int one(int value)\n",
+            "paired.pyx": (
+                "# implementation\n"
+                "\n"
+                "cpdef int one(int value):\n"
+                '    """Return one.\n'
+                "\n"
+                "    *unclosed emphasis\n"
+                '    """\n'
+                "    return value\n"
+            ),
+        },
+        pages={"index.rst": "API\n===\n\n.. autocython:: paired\n"},
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+    warnings = [
+        line
+        for line in diagnostics.splitlines()
+        if "WARNING: Inline emphasis start-string" in line
+    ]
+
+    assert result.returncode == 0, diagnostics
+    assert warnings, diagnostics
+    assert all("paired.pyx:6: WARNING" in line for line in warnings), warnings

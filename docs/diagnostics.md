@@ -21,6 +21,7 @@ include the relevant file and line when Cython provides them.
 | Malformed declaration signature                             | Warning; no target is registered for that declaration    |
 | Duplicate Cython target                                     | Warning identifying the duplicate target                 |
 | Unresolved or ambiguous Cython reference                    | Warning at the reference                                 |
+| reStructuredText error in a docstring                       | docutils warning at the docstring's source line          |
 
 Warnings fail the build when Sphinx is run with `-W`; see
 [Getting Started](getting-started.md) for the build command.
