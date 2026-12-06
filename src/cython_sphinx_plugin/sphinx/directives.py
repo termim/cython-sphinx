@@ -161,10 +161,11 @@ class AutoCython(SphinxDirective):
                 )
                 _parse_rst_into(generated, container, document)
         logger.debug(
-            "Parsed %d nodes for %s; markup problems are reported against %s",
+            "Parsed %d nodes for %s from %s",
             len(container.children),
             module_name,
-            generated.source(0) if generated else "no source",
+            ", ".join(dict.fromkeys(source for source, _ in generated.items))
+            or "no source",
         )
         return list(container.children)
 

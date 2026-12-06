@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_module
 import re
 from pathlib import Path
 
@@ -12,6 +13,17 @@ from support import assert_sphinx_success, build_sphinx
 
 def _html(project: Path, page: str = "index.html", build_name: str = "html-1") -> str:
     return (project / "_build" / build_name / page).read_text(encoding="utf-8")
+
+
+def _cython_signatures(html: str) -> list[str]:
+    """Return the text of every rendered Cython signature, without the header link."""
+    signatures = re.findall(
+        r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', html, re.DOTALL
+    )
+    return [
+        html_module.unescape(re.sub(r"<[^>]+>", "", signature)).rstrip("¶ \n").strip()
+        for signature in signatures
+    ]
 
 
 def test_autodoc_coexists_with_autocython_and_cross_references(
@@ -363,9 +375,10 @@ def test_signature_style_directive_option_overrides_global_setting(
     )
     short_result = build_sphinx(project, output_name="override-short")
     assert_sphinx_success(short_result)
-    short_html = _html(project, build_name="override-short")
-    assert "sample.greet" not in short_html
-    assert "greet" in short_html
+    short_signatures = _cython_signatures(_html(project, build_name="override-short"))
+    assert len(short_signatures) == 1, short_signatures
+    assert re.search(r"\bgreet\(", short_signatures[0]), short_signatures
+    assert "sample." not in short_signatures[0], short_signatures
 
     qualified_pages = {
         "index.rst": (
@@ -381,8 +394,11 @@ def test_signature_style_directive_option_overrides_global_setting(
     )
     qualified_result = build_sphinx(project, output_name="override-qualified")
     assert_sphinx_success(qualified_result)
-    qualified_html = _html(project, build_name="override-qualified")
-    assert "sample.greet" in qualified_html
+    qualified_signatures = _cython_signatures(
+        _html(project, build_name="override-qualified")
+    )
+    assert len(qualified_signatures) == 1, qualified_signatures
+    assert "sample.greet(" in qualified_signatures[0], qualified_signatures
 
 
 @pytest.mark.parametrize(
@@ -597,11 +613,15 @@ def test_myst_page_applies_members_and_signature_style_options(
     assert_sphinx_success(result)
     html = _html(project)
     assert re.search(r'href="[^"]*#cython-function-[^"]+"', html), html
-    assert "sample.answer" not in re.sub(r"<[^>]+>", "", html.split("See")[0]), (
-        "short signature style should display answer without the module path"
+    signatures = _cython_signatures(html)
+    assert len(signatures) == 1, (
+        f":members: answer should render only answer, not Point or Widget: {signatures}"
     )
-    assert "Point" not in html, ":members: answer should exclude Point"
-    assert "Widget" not in html, ":members: answer should exclude Widget"
+    (signature,) = signatures
+    assert re.search(r"\banswer\(", signature), signature
+    assert "sample." not in signature, (
+        f"short signature style should drop the module path: {signature}"
+    )
 
 
 @pytest.mark.parametrize(
