@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0  # setuptools_scm needs tags and history
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15"
