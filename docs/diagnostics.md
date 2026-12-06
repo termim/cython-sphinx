@@ -1,17 +1,26 @@
-[← Previous Page](using-autocython.md) · [Back to README](../README.md) · [Next Page →](testing.md)
+[← Previous Page](using-autocython.md) · [Back to README](../README.md) ·
+[Next Page →](testing.md)
 
 # Diagnostics and Rebuilds
 
-The extension reports parser and reference problems through Sphinx. Source
-diagnostics include the relevant file and line when Cython provides them.
+The extension reports parser and reference problems through Sphinx. Source diagnostics
+include the relevant file and line when Cython provides them.
 
-| Condition | Result |
-|-----------|--------|
-| Missing cimported `.pxd` | Warning; unaffected declarations can still be documented |
-| Source read or fatal parser failure | Error; the source and diagnostic are reported |
-| Malformed declaration signature | Error; that declaration is not emitted |
-| Duplicate Cython target | Warning identifying the duplicate target |
-| Unresolved or ambiguous Cython reference | Warning at the reference |
+| Condition                                                   | Result                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------- |
+| Invalid `cython_source_roots` / `cython_include_dirs` entry | Error at `conf.py`; the entry is ignored                 |
+| Invalid `cython_signature_style` value                      | Error at `conf.py`; the directive emits nothing          |
+| Invalid `:members:` or `:signature-style:` directive option | Directive error from Sphinx; the directive emits nothing |
+| Invalid module name, or module not found in any source root | Error at the directive                                   |
+| Module found in more than one source root                   | Error at the directive (ambiguous module)                |
+| Missing cimported `.pxd`                                    | Warning; unaffected declarations can still be documented |
+| Source read or fatal parser failure                         | Error; the source and diagnostic are reported            |
+| Cython compiler note                                        | Informational message with the source location           |
+| `:members:` name that matches no eligible declaration       | Warning at the directive                                 |
+| No eligible declarations in the module                      | Warning at the directive                                 |
+| Malformed declaration signature                             | Warning; no target is registered for that declaration    |
+| Duplicate Cython target                                     | Warning identifying the duplicate target                 |
+| Unresolved or ambiguous Cython reference                    | Warning at the reference                                 |
 
 Warnings fail the build when Sphinx is run with `-W`; see
 [Getting Started](getting-started.md) for the build command.
@@ -22,10 +31,9 @@ troubleshooting; Sphinx reports normalized, source-located messages.
 
 ## Incremental Rebuilds
 
-The directive registers the selected `.pxd` and `.pyx` files, along with
-resolved cimported `.pxd` dependencies, with Sphinx. Editing one of these files
-marks the page for a rebuild; no manual cache clearing is required for a normal
-incremental build.
+The directive registers the selected `.pxd` and `.pyx` files, along with resolved
+cimported `.pxd` dependencies, with Sphinx. Editing one of these files marks the page for
+a rebuild; no manual cache clearing is required for a normal incremental build.
 
 ## See Also
 
