@@ -9,5 +9,6 @@ configuration
 using-autocython
 example
 diagnostics
+reference
 testing
 ```
