@@ -709,7 +709,29 @@ def _merge_implementation_declarations(
                         raw_message=message,
                     )
                 )
+
+    # A .pxd cannot declare Python-level `def` functions or classes, so those exist
+    # only in the .pyx and are kept after the .pxd API in source order.
+    api_names = {declaration.qualified_name for declaration in api_declarations}
+    for declaration in implementation_declarations:
+        if declaration.qualified_name in api_names or not _is_python_level(declaration):
+            continue
+        merged.append(declaration)
+        logger.debug(
+            "[FIX] Kept .pyx-only Python declaration %s (%s) from %s:%d",
+            declaration.qualified_name,
+            declaration.kind,
+            implementation_path,
+            declaration.line,
+        )
     return merged, diagnostics
+
+
+def _is_python_level(declaration: Declaration) -> bool:
+    """Return whether a declaration is a Python `def` function/method or class."""
+    return declaration.kind == "python_class" or (
+        declaration.kind == "function" and declaration.signature_key == ("python",)
+    )
 
 
 def _parse_diagnostics(

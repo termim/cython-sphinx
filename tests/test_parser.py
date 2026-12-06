@@ -139,6 +139,63 @@ def test_nested_extension_members_are_selected_and_private_members_are_filtered(
     }
 
 
+def test_paired_sources_keep_pyx_only_python_declarations(
+    document_module, tmp_path: Path
+) -> None:
+    result = document_module(
+        {
+            "sample.pxd": (
+                "cdef class Container:\n"
+                "    cpdef int read(self)\n"
+                "cpdef int answer(int value)\n"
+            ),
+            "sample.pyx": (
+                "cdef class Container:\n"
+                "    cpdef int read(self):\n"
+                "        return 1\n"
+                "    def describe(self):\n"
+                '        """Describe the container."""\n'
+                "        return 'container'\n"
+                "\n"
+                "cpdef int answer(int value):\n"
+                '    """Implementation documentation."""\n'
+                "    return value\n"
+                "\n"
+                "def greet(name):\n"
+                '    """Greet someone."""\n'
+                "    return name\n"
+                "\n"
+                "class Widget:\n"
+                '    """A Python class."""\n'
+                "    def close(self):\n"
+                '        """Close it."""\n'
+                "        pass\n"
+            ),
+        }
+    )
+
+    names = [item.qualified_name for item in result.declarations]
+    declarations = {item.qualified_name: item for item in result.declarations}
+    for name in (
+        "sample.Container",
+        "sample.Container.read",
+        "sample.answer",
+        "sample.Container.describe",
+        "sample.greet",
+        "sample.Widget",
+        "sample.Widget.close",
+    ):
+        assert name in declarations, f"{name} missing; got {names}"
+    assert len(names) == len(set(names)), f"duplicate declarations: {names}"
+    assert declarations["sample.answer"].docstring == "Implementation documentation."
+    assert declarations["sample.greet"].docstring == "Greet someone."
+    assert declarations["sample.greet"].source_path == (tmp_path / "cython/sample.pyx").resolve()
+    assert declarations["sample.Widget"].kind == "python_class"
+    assert declarations["sample.Widget.close"].member_parent == "sample.Widget"
+    assert declarations["sample.Container.describe"].member_parent == "sample.Container"
+    assert names.index("sample.answer") < names.index("sample.greet"), names
+
+
 def test_python_declarations_are_parsed_from_pyx(document_module, tmp_path: Path) -> None:
     result = document_module(
         {

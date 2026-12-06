@@ -30,9 +30,11 @@ package/geometry.pyx
 If more than one configured root contains the module, resolution reports an
 ambiguity instead of choosing one silently.
 
-When both files exist, the `.pxd` defines the documented API. Matching
-declarations in the `.pyx` provide implementation docstrings and source
-locations. If only one file exists, that file is used. Imported modules are
+When both files exist, the `.pxd` defines the Cython API. Matching declarations in the
+`.pyx` provide implementation docstrings and source locations. Python `def` functions,
+Python classes, and Python `def` methods, which a `.pxd` cannot declare, are taken from
+the `.pyx` and documented after the `.pxd` declarations. If only one file exists, that
+file is used. Imported modules are
 dependencies, not additional modules to document.
 
 ## Cython Includes
