@@ -1,67 +1,87 @@
 # AGENTS.md
 
-> Maintenance note: Keep this project map concise and update it when the project structure changes significantly.
+> Maintenance note: Keep this project map concise and update it when the project structure
+> changes significantly.
 
 ## Project Overview
 
-Cython Sphinx Plugin: A Python and Cython extension for Sphinx documentation tooling.
+Cython Sphinx Plugin (`cython-sphinx-plugin`): a Sphinx extension that documents Cython
+`.pxd`/`.pyx` declarations by running Cython's compiler front end, without importing or
+compiling the documented modules. See `.ai-factory/DESCRIPTION.md` for details.
 
 ## Tech Stack
 
-- **Programming language:** Python and Cython
-- **Framework/platform:** Sphinx with Cython build tooling
+- **Programming language:** Python 3.11+ (drives the Cython compiler; ships no compiled
+  modules)
+- **Framework:** Sphinx >= 9.0.4 extension API; Cython > 3.0 compiler internals
 - **Database:** None
 - **ORM:** None
 
 ## Project Structure
 
 ```text
-.ai-factory/          # Project setup, description, architecture, and rules
-.github/skills/       # AI Factory and project-specific skills
-.vscode/              # Project-level tool configuration
-.agents/              # Additional agent skill installations
-.claude/              # Claude agent configuration
 src/
 └── cython_sphinx_plugin/
-    ├── cython_core/   # Cython compiler adapter and declaration models
-    ├── services/      # Cython source-resolution services
-    └── sphinx/        # Sphinx extension registration and integration
-docs/                  # User guides for installation and Cython documentation
-tests/                 # Parser, Sphinx integration, and package-build tests
-README.md              # Project landing page
-AGENTS.md             # This project map
+    ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
+    ├── cython_core/   # Cython compiler adapter (parser.py) and frozen records (model.py); no Sphinx imports
+    ├── services/      # Source resolution and documentation assembly; no Sphinx imports
+    └── sphinx/        # setup(), config values, autocython directive, cython domain
+tests/                 # Parser, source-resolver, Sphinx integration, package-build, publish-workflow tests
+docs/                  # MyST user guides (docs/_build/ is generated output)
+.github/workflows/     # tests, build, security, PyPI publish
+.ai-factory/           # AI Factory config, description, architecture, rules, plans
+.claude/skills/        # aif* workflow skills plus project skills (sphinx-extension, cython-compiler)
+.agents/skills/        # Mirror of AI Factory skills for other agents
+.mcp.json              # Local MCP servers (github); gitignored
+cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as reference only; not part of the package
 ```
 
 ## Key Entry Points
 
-| File                           | Purpose                                     |
-|--------------------------------|---------------------------------------------|
-| `.ai-factory/DESCRIPTION.md`   | Project overview and selected tech stack    |
-| `.ai-factory/ARCHITECTURE.md`  | Architecture rules and folder conventions   |
-| `.ai-factory/config.yaml`      | Language, path, workflow, and git settings  |
-| `.ai-factory/rules/base.md`    | Detected project base rules                 |
-| `pyproject.toml`               | Python package metadata and build settings  |
-| `src/cython_sphinx_plugin/`    | Installable Sphinx extension package        |
-| `tests/`                        | Parser, Sphinx integration, and package-build tests |
-| `parser.py`                    | Cython compiler adapter                     |
-| `source_resolver.py`           | Cython module source lookup                 |
+| File                                                                | Purpose                                                                       |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `pyproject.toml`                                                    | Package metadata, dependencies, pytest settings                               |
+| `Makefile`                                                          | Dev commands: `make test`, `make docs`, `make build`, `make ci` (`make help`) |
+| `src/cython_sphinx_plugin/sphinx/setup.py`                          | Sphinx `setup()`: registers config, domain, directives                        |
+| `src/cython_sphinx_plugin/sphinx/config.py`                         | `cython_*` config values and search-path resolution                           |
+| `src/cython_sphinx_plugin/sphinx/directives.py`                     | `autocython` directive                                                        |
+| `src/cython_sphinx_plugin/sphinx/domains.py`                        | `cython` domain: object descriptions, xrefs, parallel merge                   |
+| `src/cython_sphinx_plugin/services/cython_documentation_service.py` | Resolve, parse, and filter one module                                         |
+| `src/cython_sphinx_plugin/services/source_resolver.py`              | Cython module source lookup                                                   |
+| `src/cython_sphinx_plugin/cython_core/parser.py`                    | Cython compiler adapter                                                       |
+| `src/cython_sphinx_plugin/cython_core/model.py`                     | Declaration and diagnostic records                                            |
+| `tests/conftest.py`, `tests/support.py`                             | Isolated project fixtures and subprocess Sphinx builds                        |
 
 ## Documentation
 
-| Document | Path | Description |
-|----------|------|-------------|
-| README | `README.md` | Project landing page |
-| Getting Started | `docs/getting-started.md` | Installation and first Sphinx setup |
-| Configuration | `docs/configuration.md` | Source paths and signature display |
-| Using autocython | `docs/using-autocython.md` | Declarations, display, and autodoc |
-| Diagnostics | `docs/diagnostics.md` | Parser messages and incremental rebuilds |
-| Testing | `docs/testing.md` | Test and package-build commands |
+| Document         | Path                       | Description                              |
+| ---------------- | -------------------------- | ---------------------------------------- |
+| README           | `README.md`                | Project landing page                     |
+| Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup      |
+| Configuration    | `docs/configuration.md`    | Source paths and signature display       |
+| Using autocython | `docs/using-autocython.md` | Declarations, display, and autodoc       |
+| Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds |
+| Testing          | `docs/testing.md`          | Test and package-build commands          |
 
 ## AI Context Files
 
-| File | Purpose |
-|------|---------|
-| AGENTS.md | Project structure and agent guidance |
-| `.ai-factory/DESCRIPTION.md` | Project specification |
-| `.ai-factory/ARCHITECTURE.md` | Architecture guidelines |
-| `.ai-factory/config.yaml` | Setup configuration |
+| File                               | Purpose                                               |
+| ---------------------------------- | ----------------------------------------------------- |
+| `AGENTS.md`                        | Project structure and agent guidance                  |
+| `.ai-factory/DESCRIPTION.md`       | Project specification and tech stack                  |
+| `.ai-factory/ARCHITECTURE.md`      | Architecture pattern and dependency rules             |
+| `.ai-factory/rules/base.md`        | Detected coding conventions                           |
+| `.ai-factory/config.yaml`          | Language, paths, workflow, and git settings           |
+| `.claude/skills/sphinx-extension/` | Sphinx extension API guidance for the `sphinx/` layer |
+| `.claude/skills/cython-compiler/`  | Cython compiler internals guidance for `cython_core/` |
+
+## Agent Rules
+
+- Do not combine shell commands with `&&`, `||`, or `;`. Run each command as a separate
+  step.
+  - Wrong: `git checkout main && git pull`
+  - Right: first `git checkout main`, then `git pull origin main`
+- Run Python from the project virtualenv with `-P` (or `--import-mode=importlib` via
+  pytest), so that the repo-root `cython/` and `sphinx/` checkouts do not shadow the
+  installed packages.
+- Never edit or package the repo-root `cython/`, `sphinx/`, or `pymssql/` checkouts.
