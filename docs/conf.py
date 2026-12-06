@@ -21,4 +21,5 @@ suppress_warnings = ["myst.xref_missing"]
 example_root = Path(__file__).resolve().parent / "example"
 cython_source_roots = [str(example_root)]
 cython_include_dirs = [str(example_root)]
-html_theme = "alabaster"
+html_theme = "classic"
+html_theme_options = {"stickysidebar": True}
