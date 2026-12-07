@@ -330,3 +330,36 @@ def test_parse_failure_does_not_affect_a_subsequent_valid_parse(
         "sample.answer"
     ]
     assert not any(issue.severity == "error" for issue in recovered.issues)
+
+
+def test_nested_python_classes_are_qualified_by_their_enclosing_class(
+    document_module,
+) -> None:
+    result = document_module(
+        {
+            "sample.pyx": (
+                "class Outer:\n"
+                '    """An outer class."""\n'
+                "    def run(self):\n"
+                "        pass\n"
+                "    class Inner:\n"
+                '        """A nested class."""\n'
+                "        def m(self):\n"
+                "            pass\n"
+                "\n"
+                "cdef class Native:\n"
+                "    def method(self):\n"
+                "        pass\n"
+            )
+        }
+    )
+
+    parents = {item.qualified_name: item.member_parent for item in result.declarations}
+    assert parents == {
+        "sample.Outer": None,
+        "sample.Outer.run": "sample.Outer",
+        "sample.Outer.Inner": "sample.Outer",
+        "sample.Outer.Inner.m": "sample.Outer.Inner",
+        "sample.Native": None,
+        "sample.Native.method": "sample.Native",
+    }

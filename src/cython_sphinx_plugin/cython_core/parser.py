@@ -330,6 +330,16 @@ def _declarations_from_tree(
     module_name: str,
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
+    # Cython qualifies a class nested in a Python class by module only; Python's
+    # __qualname__ (and so the documented name) also includes the enclosing class.
+    python_classes: set[str] = set()
+
+    def nested_name(name: str, member_parent: str | None) -> str | None:
+        if member_parent not in python_classes:
+            return None
+        qualified_name = f"{member_parent}.{name}"
+        logger.debug("Qualifying nested Python member %s as %s", name, qualified_name)
+        return qualified_name
 
     def visit(node: Any, member_parent: str | None = None) -> None:
         current_parent = member_parent
@@ -337,11 +347,12 @@ def _declarations_from_tree(
             entry = getattr(node, "entry", None)
             position_path, line = _node_location(node)
             if position_path == source_path and line is not None:
-                qualified_name = (
+                qualified_name = nested_name(str(node.name), member_parent) or (
                     str(entry.qualified_name)
                     if entry is not None
                     else f"{module_name}.{node.name}"
                 )
+                python_classes.add(qualified_name)
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
@@ -386,7 +397,9 @@ def _declarations_from_tree(
             if entry is not None and position_path == source_path and line is not None:
                 function_type = getattr(node, "type", None)
                 if function_type is None:
-                    qualified_name = str(entry.qualified_name)
+                    qualified_name = nested_name(
+                        str(node.name), member_parent
+                    ) or str(entry.qualified_name)
                     declarations.append(
                         Declaration(
                             qualified_name=qualified_name,
