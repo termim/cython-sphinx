@@ -10,13 +10,41 @@ import pytest
 from support import PROJECT_ROOT, SOURCE_ROOT
 
 
+def _write_cython_sources(
+    tmp_path: Path,
+    files: Mapping[str, str],
+    include_files: Mapping[str, str] | None,
+):
+    """Write sources under ``tmp_path`` and return the resolved search paths."""
+    from cython_sphinx_plugin.services.source_resolver import resolve_search_paths
+
+    source_root = tmp_path / "cython"
+    include_root = tmp_path / "include"
+    source_root.mkdir(exist_ok=True)
+    include_root.mkdir(exist_ok=True)
+    for root, root_files in (
+        (source_root, files),
+        (include_root, include_files or {}),
+    ):
+        for relative_path, content in root_files.items():
+            path = root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+
+    return resolve_search_paths(
+        [str(source_root)],
+        [str(include_root)],
+        project_root=tmp_path,
+        default_source_dir=source_root,
+    )
+
+
 @pytest.fixture
 def document_module(tmp_path: Path):
     """Write Cython sources and return the public documentation service result."""
     from cython_sphinx_plugin.services.cython_documentation_service import (
         document_cython_module,
     )
-    from cython_sphinx_plugin.services.source_resolver import resolve_search_paths
 
     def document(
         files: Mapping[str, str],
@@ -27,28 +55,42 @@ def document_module(tmp_path: Path):
         include_private: bool = False,
         include_extern: bool = False,
     ):
-        source_root = tmp_path / "cython"
-        include_root = tmp_path / "include"
-        source_root.mkdir(exist_ok=True)
-        include_root.mkdir(exist_ok=True)
-        for relative_path, content in files.items():
-            path = source_root / relative_path
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-        for relative_path, content in (include_files or {}).items():
-            path = include_root / relative_path
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-
-        search_paths = resolve_search_paths(
-            [str(source_root)],
-            [str(include_root)],
-            project_root=tmp_path,
-            default_source_dir=source_root,
-        )
+        search_paths = _write_cython_sources(tmp_path, files, include_files)
         return document_cython_module(
             module_name,
             search_paths,
+            members=members,
+            include_private=include_private,
+            include_extern=include_extern,
+        )
+
+    return document
+
+
+@pytest.fixture
+def document_object(tmp_path: Path):
+    """Write Cython sources and document one class, method, or function."""
+    from cython_sphinx_plugin.services.cython_documentation_service import (
+        document_cython_object,
+    )
+
+    def document(
+        files: Mapping[str, str],
+        target: str,
+        *,
+        object_kind: str,
+        module_name: str | None = None,
+        include_files: Mapping[str, str] | None = None,
+        members: tuple[str, ...] | None = None,
+        include_private: bool = False,
+        include_extern: bool = False,
+    ):
+        search_paths = _write_cython_sources(tmp_path, files, include_files)
+        return document_cython_object(
+            target,
+            search_paths,
+            object_kind=object_kind,
+            module_name=module_name,
             members=members,
             include_private=include_private,
             include_extern=include_extern,
