@@ -84,6 +84,54 @@ See :cython:func:`package.geometry.distance`,
 
 Duplicate targets and unresolved or ambiguous references produce Sphinx warnings.
 
+## Single-Object Directives
+
+`autocython` documents a whole module in one place. To document one declaration where the
+text needs it, use the single-object directives of the `cython` domain:
+
+```rst
+.. cython:autofunction:: package.geometry.distance
+
+.. cython:autoclass:: package.geometry.Point
+   :members: x, norm
+
+.. cython:automethod:: package.geometry.Point.norm
+```
+
+- `cython:autofunction` documents one module-level function.
+- `cython:automethod` documents one method of an extension type or Python class.
+- `cython:autoclass` documents one extension type or Python class.
+
+The argument is the exact dotted name of the declaration. The extension finds the module
+as the longest leading part of the name that has a `.pxd` or `.pyx` source. Name the
+module explicitly with `:module:`; the argument may then be relative to it:
+
+```rst
+.. cython:automethod:: Point.norm
+   :module: package.geometry
+```
+
+Unlike `autocython`, `cython:autoclass` renders only the class unless `:members:` is
+given. `:members:` with no value, or `*`, adds every eligible direct member; a
+comma-separated list adds only those members. `:private-members:` and `:extern-members:`
+add underscore-prefixed and `extern` members. The named target itself is always rendered,
+even when it is private or `extern`.
+
+All three accept `:signature-style:`, report diagnostics, and rebuild with their sources
+exactly as `autocython` does. In a MyST page, write them as fenced blocks:
+
+````md
+```{cython:autoclass} package.geometry.Point
+:members:
+```
+````
+
+A missing target or a target of the wrong kind, such as a field given to
+`cython:automethod`, produces one warning at the directive, and nothing is rendered. Each
+declaration can be documented once; do not combine a single-object directive with an
+`autocython` call that already renders the same declaration. The
+[Live Example](example.rst) shows all three directives.
+
 ## Use with Sphinx autodoc
 
 Keep autodoc for Python objects that can be imported. Add `autocython` for the Cython
@@ -97,7 +145,9 @@ declaration surface; the two directives may document the same module:
 ```
 
 `automodule` documents the runtime-visible Python API. `autocython` reads the configured
-`.pxd`/`.pyx` sources and does not replace or customize autodoc.
+`.pxd`/`.pyx` sources and does not replace or customize autodoc. The same holds for the
+single-object directives: `cython:autoclass` and autodoc's `autoclass` are separate
+directives and can be used on the same page.
 
 ## See Also
 

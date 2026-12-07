@@ -63,6 +63,64 @@ Every rendered declaration is a link target. For example,
    :cython:field:`geometry.Point.x` is one of their fields, and
    :cython:class:`geometry.Polygon` is a Python class.
 
+Single-Object Directives
+------------------------
+
+``cython:autoclass``, ``cython:automethod``, and ``cython:autofunction`` document one
+declaration each, so a page can place them where its text needs them. They are shown on a
+second module, ``shapes``, because each target may be documented only once: the
+``autocython`` output above already owns every ``geometry`` target. Its ``.pxd`` declares
+the Cython API:
+
+.. literalinclude:: example/shapes.pxd
+   :language: cython
+
+and its ``.pyx`` implements it and adds a Python class:
+
+.. literalinclude:: example/shapes.pyx
+   :language: cython
+
+A module-level function, by its qualified name:
+
+.. code-block:: rst
+
+   .. cython:autofunction:: shapes.scale
+
+.. cython:autofunction:: shapes.scale
+
+An extension type without ``:members:`` renders only the class, so the ``radius`` field
+is left out:
+
+.. code-block:: rst
+
+   .. cython:autoclass:: shapes.Circle
+
+.. cython:autoclass:: shapes.Circle
+
+One method, named relative to the module given by ``:module:``:
+
+.. code-block:: rst
+
+   .. cython:automethod:: Circle.area
+      :module: shapes
+
+.. cython:automethod:: Circle.area
+   :module: shapes
+
+A Python class with ``:members:`` adds its public methods. ``_redraw`` is missing because
+underscore-prefixed members are private by default:
+
+.. code-block:: rst
+
+   .. cython:autoclass:: shapes.Canvas
+      :members:
+
+.. cython:autoclass:: shapes.Canvas
+   :members:
+
+These targets work with the same roles as the ``autocython`` output: the source of
+:cython:func:`shapes.Circle.area` is ``:cython:func:`shapes.Circle.area```.
+
 Changing the Output
 -------------------
 
@@ -75,8 +133,10 @@ full description:
 - ``:signature-style: short`` would display ``distance`` instead of ``geometry.distance``
   in signatures, while the link targets stay fully qualified.
 
-Document each module once: a second ``autocython`` call for ``geometry`` would register
-the same targets again, and Sphinx would warn about duplicates.
+Document each declaration once: a second ``autocython`` call for ``geometry``, or a
+single-object directive for one of its declarations, would register the same targets
+again, and Sphinx would warn about duplicates. That is why ``shapes`` is documented only
+by the single-object directives.
 
 See Also
 --------

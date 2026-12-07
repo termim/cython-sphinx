@@ -13,9 +13,9 @@ from unittest.mock import MagicMock
 from sphinx.directives import ObjectDescription
 
 from cython_sphinx_plugin.sphinx.config import register_config
-from cython_sphinx_plugin.sphinx.directives import AutoCython
+from cython_sphinx_plugin.sphinx.directives import AUTO_OBJECT_DIRECTIVES, AutoCython
 from cython_sphinx_plugin.sphinx.domains import CythonDomain, CythonObjectDescription
-from support import PROJECT_ROOT, SOURCE_ROOT
+from support import PROJECT_ROOT, SOURCE_ROOT, cython_reference_types, cython_signatures
 
 DOCS_DIR = PROJECT_ROOT / "docs"
 REFERENCE_PAGE = DOCS_DIR / "reference.md"
@@ -31,6 +31,25 @@ EXPECTED_EXAMPLE_OBJECTS = {
     "geometry.Polygon.area": "cython:function",
 }
 
+# Documented only by the single-object directives in example.rst.
+EXPECTED_SHAPES_OBJECTS = {
+    "shapes.scale": "cython:function",
+    "shapes.Circle": "cython:type",
+    "shapes.Circle.area": "cython:function",
+    "shapes.Canvas": "cython:class",
+    "shapes.Canvas.add": "cython:function",
+}
+
+# Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
+# ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
+EXPECTED_SHAPES_SIGNATURES = (
+    "cpdef double shapes.scale(double value, double factor)",
+    "cdef class shapes.Circle",
+    "cpdef double shapes.Circle.area(",
+    "class shapes.Canvas",
+    "def shapes.Canvas.add(self, shape)",
+)
+
 
 def _registered_names() -> dict[str, set[str]]:
     app = MagicMock()
@@ -40,6 +59,12 @@ def _registered_names() -> dict[str, set[str]]:
     )
     return {
         "autocython options": set(AutoCython.option_spec),
+        "cython:auto* directives": {f"cython:{name}" for name in AUTO_OBJECT_DIRECTIVES},
+        "cython:auto* options": {
+            option
+            for directive in AUTO_OBJECT_DIRECTIVES.values()
+            for option in directive.option_spec
+        },
         "domain object types": {f"cython:{name}" for name in CythonDomain.object_types},
         "domain directives": {f"cython:{name}" for name in CythonDomain.directives},
         "domain roles": {f"cython:{name}" for name in CythonDomain.roles},
@@ -113,9 +138,16 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     }
     assert not wrong, f"Unexpected example objects (expected, found): {wrong}"
     assert "geometry._clamp" not in cython_objects, cython_objects
+    shapes_objects = {
+        name: role for name, role in cython_objects.items() if name.startswith("shapes.")
+    }
+    assert shapes_objects == EXPECTED_SHAPES_OBJECTS, shapes_objects
 
     example_html = (output / "example.html").read_text(encoding="utf-8")
-    for anchor_type in ("function", "type", "class", "field"):
-        assert re.search(rf'href="#cython-{anchor_type}-[0-9a-f]+"', example_html), (
-            f"example.html has no resolved {anchor_type} cross-reference"
-        )
+    signatures = cython_signatures(example_html)
+    shapes_signatures = [sig for sig in signatures if "shapes." in sig]
+    assert len(shapes_signatures) == len(EXPECTED_SHAPES_SIGNATURES), shapes_signatures
+    for signature, prefix in zip(shapes_signatures, EXPECTED_SHAPES_SIGNATURES):
+        assert signature.startswith(prefix), (prefix, shapes_signatures)
+    missing = {"function", "type", "class", "field"} - cython_reference_types(example_html)
+    assert not missing, f"example.html has no resolved cross-reference to: {missing}"

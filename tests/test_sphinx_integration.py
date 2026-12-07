@@ -2,28 +2,21 @@
 
 from __future__ import annotations
 
-import html as html_module
 import re
 from pathlib import Path
 
 import pytest
 
-from support import assert_sphinx_success, build_sphinx
+from support import (
+    assert_sphinx_success,
+    build_sphinx,
+    cython_reference_types,
+    cython_signatures,
+)
 
 
 def _html(project: Path, page: str = "index.html", build_name: str = "html-1") -> str:
     return (project / "_build" / build_name / page).read_text(encoding="utf-8")
-
-
-def _cython_signatures(html: str) -> list[str]:
-    """Return the text of every rendered Cython signature, without the header link."""
-    signatures = re.findall(
-        r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', html, re.DOTALL
-    )
-    return [
-        html_module.unescape(re.sub(r"<[^>]+>", "", signature)).rstrip("¶ \n").strip()
-        for signature in signatures
-    ]
 
 
 def test_autodoc_coexists_with_autocython_and_cross_references(
@@ -375,7 +368,7 @@ def test_signature_style_directive_option_overrides_global_setting(
     )
     short_result = build_sphinx(project, output_name="override-short")
     assert_sphinx_success(short_result)
-    short_signatures = _cython_signatures(_html(project, build_name="override-short"))
+    short_signatures = cython_signatures(_html(project, build_name="override-short"))
     assert len(short_signatures) == 1, short_signatures
     assert re.search(r"\bgreet\(", short_signatures[0]), short_signatures
     assert "sample." not in short_signatures[0], short_signatures
@@ -394,7 +387,7 @@ def test_signature_style_directive_option_overrides_global_setting(
     )
     qualified_result = build_sphinx(project, output_name="override-qualified")
     assert_sphinx_success(qualified_result)
-    qualified_signatures = _cython_signatures(
+    qualified_signatures = cython_signatures(
         _html(project, build_name="override-qualified")
     )
     assert len(qualified_signatures) == 1, qualified_signatures
@@ -613,7 +606,7 @@ def test_myst_page_applies_members_and_signature_style_options(
     assert_sphinx_success(result)
     html = _html(project)
     assert re.search(r'href="[^"]*#cython-function-[^"]+"', html), html
-    signatures = _cython_signatures(html)
+    signatures = cython_signatures(html)
     assert len(signatures) == 1, (
         f":members: answer should render only answer, not Point or Widget: {signatures}"
     )
@@ -751,27 +744,40 @@ def test_single_object_directives_render_one_declaration_each(
     result = build_sphinx(project)
     assert_sphinx_success(result)
     html = _html(project)
-    signatures = _cython_signatures(html)
+    signatures = cython_signatures(html)
     assert len(signatures) == 3, signatures
     assert signatures[0].startswith("cpdef int sample.area("), signatures
     assert "sample.Box.grow(" in signatures[1], signatures
     assert signatures[2] == "class sample.Outer", signatures
     assert "Return the area." in html
-    for anchor_type in ("function", "class"):
-        assert re.search(rf'href="#cython-{anchor_type}-[0-9a-f]+"', html), anchor_type
+    assert cython_reference_types(html) == {"function", "class"}
 
 
 @pytest.mark.parametrize(
-    ("members", "expected"),
+    ("members", "expected", "reference", "reference_type"),
     [
-        (None, ["sample.Box"]),
-        ("", ["sample.Box", "sample.Box.size", "sample.Box.grow", "sample.Box.describe"]),
-        ("grow", ["sample.Box", "sample.Box.grow"]),
+        (None, ["sample.Box"], ":cython:type:`sample.Box`", "type"),
+        (
+            "",
+            ["sample.Box", "sample.Box.size", "sample.Box.grow", "sample.Box.describe"],
+            ":cython:field:`sample.Box.size`",
+            "field",
+        ),
+        (
+            "grow",
+            ["sample.Box", "sample.Box.grow"],
+            ":cython:func:`sample.Box.grow`",
+            "function",
+        ),
     ],
     ids=["no-members", "all-members", "named-member"],
 )
 def test_autoclass_members_option_selects_direct_members(
-    make_sphinx_project, members: str | None, expected: list[str]
+    make_sphinx_project,
+    members: str | None,
+    expected: list[str],
+    reference: str,
+    reference_type: str,
 ) -> None:
     option = "" if members is None else f"   :members: {members}".rstrip() + "\n"
     project = make_sphinx_project(
@@ -781,16 +787,18 @@ def test_autoclass_members_option_selects_direct_members(
                 "API\n===\n\n"
                 ".. cython:autoclass:: sample.Box\n"
                 f"{option}\n"
-                "See :cython:type:`sample.Box`.\n"
+                f"See {reference}.\n"
             )
         },
     )
 
     result = build_sphinx(project)
     assert_sphinx_success(result)
-    signatures = _cython_signatures(_html(project))
+    html = _html(project)
+    signatures = cython_signatures(html)
     rendered = [re.search(r"sample(?:\.\w+)+", sig).group(0) for sig in signatures]
     assert rendered == expected, signatures
+    assert cython_reference_types(html) == {reference_type}, reference
 
 
 def test_automethod_relative_target_with_module_and_short_style(
@@ -812,10 +820,10 @@ def test_automethod_relative_target_with_module_and_short_style(
     result = build_sphinx(project)
     assert_sphinx_success(result)
     html = _html(project)
-    (signature,) = _cython_signatures(html)
+    (signature,) = cython_signatures(html)
     assert "Box.grow(" in signature, signature
     assert "sample." not in signature, signature
-    assert re.search(r'href="#cython-function-[0-9a-f]+"', html)
+    assert cython_reference_types(html) == {"function"}
 
 
 @pytest.mark.parametrize(
@@ -852,7 +860,7 @@ def test_unknown_or_wrong_kind_target_warns_once_at_the_directive(
     assert len(warnings) == 1, warnings
     assert message in warnings[0], warnings
     assert "index.rst:4" in warnings[0], warnings
-    assert _cython_signatures(_html(project)) == []
+    assert cython_signatures(_html(project)) == []
 
 
 def test_autoclass_unmatched_member_warns_at_the_directive(make_sphinx_project) -> None:
@@ -877,7 +885,7 @@ def test_autoclass_unmatched_member_warns_at_the_directive(make_sphinx_project) 
         warnings[0]
     )
     assert "index.rst:4" in warnings[0], warnings
-    assert len(_cython_signatures(_html(project))) == 2
+    assert len(cython_signatures(_html(project))) == 2
 
 
 def test_editing_pxd_rebuilds_single_object_directive_output(
@@ -890,14 +898,14 @@ def test_editing_pxd_rebuilds_single_object_directive_output(
 
     first = build_sphinx(project, output_name="incremental")
     assert_sphinx_success(first)
-    assert "int width" in _cython_signatures(_html(project, build_name="incremental"))[0]
+    assert "int width" in cython_signatures(_html(project, build_name="incremental"))[0]
 
     (project / "cython" / "sample.pxd").write_text(
         "cpdef int area(int height)\n", encoding="utf-8"
     )
     second = build_sphinx(project, output_name="incremental")
     assert_sphinx_success(second)
-    (signature,) = _cython_signatures(_html(project, build_name="incremental"))
+    (signature,) = cython_signatures(_html(project, build_name="incremental"))
     assert "int height" in signature, signature
 
 
@@ -920,8 +928,8 @@ def test_myst_page_renders_cython_autoclass(make_sphinx_project) -> None:
     result = build_sphinx(project)
     assert_sphinx_success(result)
     html = _html(project)
-    assert _cython_signatures(html) == ["class sample.Outer", "def sample.Outer.run(self)"]
-    assert re.search(r'href="#cython-function-[0-9a-f]+"', html)
+    assert cython_signatures(html) == ["class sample.Outer", "def sample.Outer.run(self)"]
+    assert cython_reference_types(html) == {"function"}
 
 
 def test_autodoc_autoclass_coexists_with_cython_autoclass(make_sphinx_project) -> None:
@@ -946,4 +954,4 @@ def test_autodoc_autoclass_coexists_with_cython_autoclass(make_sphinx_project) -
     assert_sphinx_success(result)
     html = _html(project)
     assert "Python-facing class." in html
-    assert _cython_signatures(html) == ["cdef class sample.Box"]
+    assert cython_signatures(html) == ["cdef class sample.Box"]

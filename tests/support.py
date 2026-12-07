@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -68,4 +70,29 @@ def assert_sphinx_success(result: subprocess.CompletedProcess[str]) -> None:
         )
     assert result.returncode == 0, (
         f"Sphinx build failed with exit code {result.returncode}.\n{diagnostics}"
+    )
+
+
+def cython_signatures(page_html: str) -> list[str]:
+    """Return the text of every rendered Cython signature, without the header link."""
+    signatures = re.findall(
+        r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', page_html, re.DOTALL
+    )
+    return [
+        html.unescape(re.sub(r"<[^>]+>", "", signature)).rstrip("¶ \n").strip()
+        for signature in signatures
+    ]
+
+
+def cython_reference_types(page_html: str) -> set[str]:
+    """Return the object types that resolved Cython cross-references on a page link to.
+
+    Only reference links count: every signature also carries a ``headerlink`` permalink to
+    its own ``#cython-<type>-<hash>`` anchor, which would match without any reference.
+    """
+    return set(
+        re.findall(
+            r'<a class="reference internal" href="[^"#]*#cython-([a-z]+)-[0-9a-f]+"',
+            page_html,
+        )
     )

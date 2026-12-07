@@ -34,6 +34,8 @@ extension documents that declaration without importing `demo`.
 - Uses `.pxd` declarations as the API when matching `.pyx` implementations exist.
 - Documents Cython functions, extension types, fields, and Python functions/classes
   declared in `.pyx` sources with stable cross-references.
+- Documents one class, method, or function at a time with `cython:autoclass`,
+  `cython:automethod`, and `cython:autofunction`, alongside autodoc's directives.
 - Supports shortened declaration display names while retaining fully qualified
   cross-reference targets.
 - Filters underscore-prefixed and `extern` declarations by default; opt in per directive.
@@ -47,8 +49,8 @@ The documentation is published at https://cython-sphinx-plugin.readthedocs.io/.
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | [Getting Started](https://cython-sphinx-plugin.readthedocs.io/en/latest/getting-started.html)   | Install and configure a first Sphinx project            |
 | [Configuration](https://cython-sphinx-plugin.readthedocs.io/en/latest/configuration.html)       | Source paths and signature display                      |
-| [Using autocython](https://cython-sphinx-plugin.readthedocs.io/en/latest/using-autocython.html) | Declarations, display, and autodoc                      |
-| [Live Example](https://cython-sphinx-plugin.readthedocs.io/en/latest/example.html)              | A sample module rendered by `autocython`                |
+| [Using autocython](https://cython-sphinx-plugin.readthedocs.io/en/latest/using-autocython.html) | Declarations, single objects, display, and autodoc      |
+| [Live Example](https://cython-sphinx-plugin.readthedocs.io/en/latest/example.html)              | Sample modules rendered by the directives               |
 | [Diagnostics](https://cython-sphinx-plugin.readthedocs.io/en/latest/diagnostics.html)           | Parser messages, cross-references, and rebuilds         |
 | [Reference](https://cython-sphinx-plugin.readthedocs.io/en/latest/reference.html)               | Every option, role, and configuration value             |
 | [Testing](https://cython-sphinx-plugin.readthedocs.io/en/latest/testing.html)                   | Run tests, build packages, CI, versioning, and releases |

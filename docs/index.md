@@ -41,6 +41,9 @@ Document a module from an `.rst` page:
 .. autocython:: package.geometry
 ```
 
+or one declaration at a time with `cython:autoclass`, `cython:automethod`, and
+`cython:autofunction`; see [Using autocython](using-autocython.md).
+
 [Getting Started](getting-started.md) walks through a complete setup, and the
 [Reference](reference.md) lists every option, role, and setting.
 
