@@ -696,3 +696,254 @@ def test_paired_source_docstring_warning_points_at_the_pyx_line(
     assert result.returncode == 0, diagnostics
     assert warnings, diagnostics
     assert all("paired.pyx:6: WARNING" in line for line in warnings), warnings
+
+
+# --- cython:autoclass, cython:automethod, cython:autofunction ------------------------
+
+OBJECT_PXD = (
+    "cdef class Box:\n"
+    "    cdef public int size\n"
+    "    cpdef int grow(self, int amount)\n"
+    "\n"
+    "cpdef int area(int width, int height)\n"
+)
+
+OBJECT_PYX = (
+    "cdef class Box:\n"
+    '    """A box."""\n'
+    "    cpdef int grow(self, int amount):\n"
+    '        """Grow the box."""\n'
+    "        return amount\n"
+    "    def describe(self):\n"
+    '        """Describe the box."""\n'
+    "        return 'box'\n"
+    "\n"
+    "cpdef int area(int width, int height):\n"
+    '    """Return the area."""\n'
+    "    return width * height\n"
+    "\n"
+    "class Outer:\n"
+    '    """An outer Python class."""\n'
+    "    def run(self):\n"
+    '        """Run it."""\n'
+)
+
+OBJECT_FILES = {"sample.pxd": OBJECT_PXD, "sample.pyx": OBJECT_PYX}
+
+
+def test_single_object_directives_render_one_declaration_each(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. cython:autofunction:: sample.area\n\n"
+                ".. cython:automethod:: sample.Box.grow\n\n"
+                ".. cython:autoclass:: sample.Outer\n\n"
+                "See :cython:func:`sample.area`, :cython:func:`sample.Box.grow`, and "
+                ":cython:class:`sample.Outer`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    signatures = _cython_signatures(html)
+    assert len(signatures) == 3, signatures
+    assert signatures[0].startswith("cpdef int sample.area("), signatures
+    assert "sample.Box.grow(" in signatures[1], signatures
+    assert signatures[2] == "class sample.Outer", signatures
+    assert "Return the area." in html
+    for anchor_type in ("function", "class"):
+        assert re.search(rf'href="#cython-{anchor_type}-[0-9a-f]+"', html), anchor_type
+
+
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        (None, ["sample.Box"]),
+        ("", ["sample.Box", "sample.Box.size", "sample.Box.grow", "sample.Box.describe"]),
+        ("grow", ["sample.Box", "sample.Box.grow"]),
+    ],
+    ids=["no-members", "all-members", "named-member"],
+)
+def test_autoclass_members_option_selects_direct_members(
+    make_sphinx_project, members: str | None, expected: list[str]
+) -> None:
+    option = "" if members is None else f"   :members: {members}".rstrip() + "\n"
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. cython:autoclass:: sample.Box\n"
+                f"{option}\n"
+                "See :cython:type:`sample.Box`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    signatures = _cython_signatures(_html(project))
+    rendered = [re.search(r"sample(?:\.\w+)+", sig).group(0) for sig in signatures]
+    assert rendered == expected, signatures
+
+
+def test_automethod_relative_target_with_module_and_short_style(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. cython:automethod:: Box.grow\n"
+                "   :module: sample\n"
+                "   :signature-style: short\n\n"
+                "See :cython:func:`sample.Box.grow`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    (signature,) = _cython_signatures(html)
+    assert "Box.grow(" in signature, signature
+    assert "sample." not in signature, signature
+    assert re.search(r'href="#cython-function-[0-9a-f]+"', html)
+
+
+@pytest.mark.parametrize(
+    ("directive", "message"),
+    [
+        (
+            ".. cython:autofunction:: sample.missing",
+            "No Cython declaration named 'sample.missing' was found.",
+        ),
+        (
+            ".. cython:automethod:: sample.Box.size",
+            "Cython 'sample.Box.size' is not a method (found: field).",
+        ),
+        (
+            ".. cython:autoclass:: sample.area",
+            "Cython 'sample.area' is not a class (found: function).",
+        ),
+    ],
+    ids=["missing", "field-as-method", "function-as-class"],
+)
+def test_unknown_or_wrong_kind_target_warns_once_at_the_directive(
+    make_sphinx_project, directive: str, message: str
+) -> None:
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        pages={"index.rst": f"API\n===\n\n{directive}\n"},
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+    warnings = [line for line in diagnostics.splitlines() if "WARNING:" in line]
+
+    assert result.returncode == 0, diagnostics
+    assert len(warnings) == 1, warnings
+    assert message in warnings[0], warnings
+    assert "index.rst:4" in warnings[0], warnings
+    assert _cython_signatures(_html(project)) == []
+
+
+def test_autoclass_unmatched_member_warns_at_the_directive(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. cython:autoclass:: sample.Box\n"
+                "   :members: grow, missing\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+    warnings = [line for line in diagnostics.splitlines() if "WARNING:" in line]
+
+    assert result.returncode == 0, diagnostics
+    assert len(warnings) == 1, warnings
+    assert "Cython member selection 'missing' matched no eligible declarations." in (
+        warnings[0]
+    )
+    assert "index.rst:4" in warnings[0], warnings
+    assert len(_cython_signatures(_html(project))) == 2
+
+
+def test_editing_pxd_rebuilds_single_object_directive_output(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files={"sample.pxd": "cpdef int area(int width)\n"},
+        pages={"index.rst": "API\n===\n\n.. cython:autofunction:: sample.area\n"},
+    )
+
+    first = build_sphinx(project, output_name="incremental")
+    assert_sphinx_success(first)
+    assert "int width" in _cython_signatures(_html(project, build_name="incremental"))[0]
+
+    (project / "cython" / "sample.pxd").write_text(
+        "cpdef int area(int height)\n", encoding="utf-8"
+    )
+    second = build_sphinx(project, output_name="incremental")
+    assert_sphinx_success(second)
+    (signature,) = _cython_signatures(_html(project, build_name="incremental"))
+    assert "int height" in signature, signature
+
+
+def test_myst_page_renders_cython_autoclass(make_sphinx_project) -> None:
+    pytest.importorskip("myst_parser")
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        extensions=["myst_parser"],
+        pages={
+            "index.md": (
+                "# API\n\n"
+                "```{cython:autoclass} sample.Outer\n"
+                ":members:\n"
+                "```\n\n"
+                "See {cython:func}`sample.Outer.run`.\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    assert _cython_signatures(html) == ["class sample.Outer", "def sample.Outer.run(self)"]
+    assert re.search(r'href="#cython-function-[0-9a-f]+"', html)
+
+
+def test_autodoc_autoclass_coexists_with_cython_autoclass(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files=OBJECT_FILES,
+        python_files={
+            "runtime_api.py": (
+                "class Runtime:\n"
+                '    """Python-facing class."""\n'
+            )
+        },
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. autoclass:: runtime_api.Runtime\n\n"
+                ".. cython:autoclass:: sample.Box\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+    html = _html(project)
+    assert "Python-facing class." in html
+    assert _cython_signatures(html) == ["cdef class sample.Box"]

@@ -18,9 +18,14 @@ from sphinx.util.typing import OptionSpec
 from cython_sphinx_plugin.cython_core.model import Declaration, ParseDiagnostic
 from cython_sphinx_plugin.services.cython_documentation_service import (
     CythonDocumentation,
+    ObjectKind,
     document_cython_module,
+    document_cython_object,
 )
-from cython_sphinx_plugin.services.source_resolver import ResolutionIssue
+from cython_sphinx_plugin.services.source_resolver import (
+    ResolutionIssue,
+    SourceSearchPaths,
+)
 from cython_sphinx_plugin.sphinx.config import (
     SIGNATURE_STYLES,
     get_source_search_paths,
@@ -54,6 +59,22 @@ def _members_option(argument: str | None) -> tuple[str, ...]:
     return members
 
 
+def _class_members_option(argument: str | None) -> tuple[str, ...]:
+    members = _members_option(argument)
+    if any("." in member for member in members):
+        raise ValueError("Class member names must be plain identifiers.")
+    return members
+
+
+def _module_option(argument: str | None) -> str:
+    module_name = (argument or "").strip()
+    if not module_name or not all(
+        part.isidentifier() for part in module_name.split(".")
+    ):
+        raise ValueError("The Cython module name must be a dotted identifier.")
+    return module_name
+
+
 def _signature_style_option(argument: str | None) -> str:
     if argument is None or argument not in SIGNATURE_STYLES:
         choices = ", ".join(SIGNATURE_STYLES)
@@ -61,22 +82,39 @@ def _signature_style_option(argument: str | None) -> str:
     return argument
 
 
-class AutoCython(SphinxDirective):
-    """Render Cython declarations through the registered Cython domain."""
+class _ParserBackedDirective(SphinxDirective):
+    """Shared rendering of parser-backed Cython declarations into the domain."""
 
     has_content = False
     required_arguments = 1
     optional_arguments = 0
     final_argument_whitespace = False
-    option_spec: ClassVar[OptionSpec] = {
-        "members": _members_option,
-        "private-members": directives.flag,
-        "extern-members": directives.flag,
-        "signature-style": _signature_style_option,
-    }
+    # What the argument names, for log messages ("module", "class", ...).
+    subject = "module"
+
+    def _document(
+        self, subject_name: str, search_paths: SourceSearchPaths
+    ) -> CythonDocumentation:
+        """Return the declarations this directive renders."""
+        raise NotImplementedError
+
+    def _warn_if_empty(self, result: CythonDocumentation, location: str) -> bool:
+        """Warn when nothing is rendered without another explanation; True if empty."""
+        if result.declarations:
+            return False
+        explained = result.unmatched_members or any(
+            issue.severity == "error" for issue in result.issues
+        )
+        if not explained:
+            logger.warning(
+                "No eligible Cython declarations found for %s.",
+                result.module_name,
+                location=location,
+            )
+        return True
 
     def run_for_app(self, app: Sphinx) -> list[nodes.Node]:
-        module_name = self.arguments[0].strip()
+        subject_name = self.arguments[0].strip()
         location = self.get_location()
         global_style = app.config.cython_signature_style
         if not isinstance(global_style, str) or global_style not in SIGNATURE_STYLES:
@@ -94,18 +132,14 @@ class AutoCython(SphinxDirective):
         logger.debug(
             "Using Cython signature style %s for %s (directive override=%s)",
             signature_style,
-            module_name,
+            subject_name,
             "signature-style" in self.options,
         )
-        logger.debug("Requested Cython module %s at %s", module_name, location)
-        search_paths = get_source_search_paths(app)
-        result = document_cython_module(
-            module_name,
-            search_paths,
-            members=self.options.get("members"),
-            include_private="private-members" in self.options,
-            include_extern="extern-members" in self.options,
+        logger.debug(
+            "Requested Cython %s %s at %s", self.subject, subject_name, location
         )
+        search_paths = get_source_search_paths(app)
+        result = self._document(subject_name, search_paths)
 
         self._log_selection(result)
         for source_file in result.source_files:
@@ -113,7 +147,7 @@ class AutoCython(SphinxDirective):
                 "Registering Cython dependency %s for %s; Sphinx will reread %s "
                 "when this source changes",
                 source_file,
-                module_name,
+                subject_name,
                 self.env.docname,
             )
             self.env.note_dependency(source_file)
@@ -125,21 +159,15 @@ class AutoCython(SphinxDirective):
 
         self._log_unmatched_members(result, location)
         logger.debug(
-            "Cython module %s emitted object counts: %s",
-            module_name,
+            "Cython %s %s emitted object counts: %s",
+            self.subject,
+            subject_name,
             dict(result.emitted_counts),
         )
         if result.sources is None:
             return []
 
-        if not result.declarations and not any(
-            issue.severity == "error" for issue in result.issues
-        ) and not result.unmatched_members:
-            logger.warning(
-                "No eligible Cython declarations found for %s.",
-                module_name,
-                location=location,
-            )
+        if self._warn_if_empty(result, location):
             return []
 
         generated = self._declaration_rst(result.declarations, signature_style)
@@ -156,14 +184,14 @@ class AutoCython(SphinxDirective):
                 logger.debug(
                     "Parsing generated reStructuredText for %s with a "
                     "reStructuredText state machine (page parser state: %s)",
-                    module_name,
+                    subject_name,
                     type(self.state).__name__,
                 )
                 _parse_rst_into(generated, container, document)
         logger.debug(
             "Parsed %d nodes for %s from %s",
             len(container.children),
-            module_name,
+            subject_name,
             ", ".join(dict.fromkeys(source for source, _ in generated.items))
             or "no source",
         )
@@ -307,6 +335,113 @@ def _parse_rst_into(
         state_machine.unlink()
 
 
+class AutoCython(_ParserBackedDirective):
+    """Render a Cython module's declarations through the Cython domain."""
+
+    option_spec: ClassVar[OptionSpec] = {
+        "members": _members_option,
+        "private-members": directives.flag,
+        "extern-members": directives.flag,
+        "signature-style": _signature_style_option,
+    }
+
+    def _document(
+        self, subject_name: str, search_paths: SourceSearchPaths
+    ) -> CythonDocumentation:
+        return document_cython_module(
+            subject_name,
+            search_paths,
+            members=self.options.get("members"),
+            include_private="private-members" in self.options,
+            include_extern="extern-members" in self.options,
+        )
+
+
+# Issues that already explain why a single-object directive renders nothing.
+_OBJECT_ISSUE_CODES = frozenset(
+    {"object-not-found", "object-kind-mismatch", "invalid-object-name"}
+)
+
+
+class _AutoCythonObject(_ParserBackedDirective):
+    """Render one Cython class, method, or function through the Cython domain."""
+
+    object_kind: ClassVar[ObjectKind]
+    option_spec: ClassVar[OptionSpec] = {
+        "module": _module_option,
+        "signature-style": _signature_style_option,
+    }
+
+    def _document(
+        self, subject_name: str, search_paths: SourceSearchPaths
+    ) -> CythonDocumentation:
+        logger.debug(
+            "Documenting Cython %s %s (module option: %s)",
+            self.object_kind,
+            subject_name,
+            self.options.get("module"),
+        )
+        result = document_cython_object(
+            subject_name,
+            search_paths,
+            object_kind=self.object_kind,
+            module_name=self.options.get("module"),
+            members=self.options.get("members"),
+            include_private="private-members" in self.options,
+            include_extern="extern-members" in self.options,
+        )
+        logger.debug(
+            "Resolved Cython %s %s to module %s",
+            self.object_kind,
+            subject_name,
+            result.module_name if result.sources else None,
+        )
+        return result
+
+    def _warn_if_empty(self, result: CythonDocumentation, location: str) -> bool:
+        if not result.declarations and any(
+            isinstance(issue, ResolutionIssue) and issue.code in _OBJECT_ISSUE_CODES
+            for issue in result.issues
+        ):
+            return True
+        return super()._warn_if_empty(result, location)
+
+
+class AutoCythonClass(_AutoCythonObject):
+    """``cython:autoclass``: one extension type or Python class, optionally members."""
+
+    subject = "class"
+    object_kind = "class"
+    option_spec: ClassVar[OptionSpec] = {
+        **_AutoCythonObject.option_spec,
+        "members": _class_members_option,
+        "private-members": directives.flag,
+        "extern-members": directives.flag,
+    }
+
+
+class AutoCythonMethod(_AutoCythonObject):
+    """``cython:automethod``: one method of an extension type or Python class."""
+
+    subject = "method"
+    object_kind = "method"
+
+
+class AutoCythonFunction(_AutoCythonObject):
+    """``cython:autofunction``: one module-level function."""
+
+    subject = "function"
+    object_kind = "function"
+
+
+# Directive names inside the ``cython`` domain.
+AUTO_OBJECT_DIRECTIVES: dict[str, type[_AutoCythonObject]] = {
+    "autoclass": AutoCythonClass,
+    "automethod": AutoCythonMethod,
+    "autofunction": AutoCythonFunction,
+}
+
+
 def _short_display_name(declaration: Declaration) -> str:
     name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
     if declaration.member_parent is None:
@@ -316,14 +451,25 @@ def _short_display_name(declaration: Declaration) -> str:
 
 
 def register_directives(app: Sphinx) -> None:
-    """Register ``autocython`` with its owning Sphinx application."""
+    """Register ``autocython`` and the ``cython:auto*`` directives with ``app``."""
+    logger.debug("Registering the autocython directive")
+    app.add_directive("autocython", _bind_to_app(AutoCython, app))
+    for name, directive in AUTO_OBJECT_DIRECTIVES.items():
+        logger.debug("Registering the cython:%s directive", name)
+        app.add_directive_to_domain("cython", name, _bind_to_app(directive, app))
 
-    class AppBoundAutoCython(AutoCython):
+
+def _bind_to_app(
+    directive: type[_ParserBackedDirective], app: Sphinx
+) -> type[_ParserBackedDirective]:
+    """Subclass ``directive`` so that it runs against its owning application."""
+
+    class AppBound(directive):  # type: ignore[valid-type, misc]
         def run(self) -> list[nodes.Node]:
             return self.run_for_app(app)
 
-    logger.debug("Registering the autocython directive")
-    app.add_directive("autocython", AppBoundAutoCython)
+    AppBound.__name__ = AppBound.__qualname__ = f"AppBound{directive.__name__}"
+    return AppBound
 
 
 def _qualified_signature(declaration: Declaration) -> str:
