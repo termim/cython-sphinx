@@ -23,3 +23,14 @@ cython_source_roots = [str(example_root)]
 cython_include_dirs = [str(example_root)]
 html_theme = "classic"
 html_theme_options = {"stickysidebar": True}
+# The classic theme's default sidebar has no site navigation, and the index toctree is
+# hidden, so list every page in the sidebar. The global toctree already expands the
+# current page's sections, so the local toctree would repeat them.
+html_sidebars = {
+    "**": [
+        "globaltoc.html",
+        "relations.html",
+        "sourcelink.html",
+        "searchbox.html",
+    ]
+}
