@@ -334,8 +334,11 @@ def _declarations_from_scope(
     for entry in scope.entries.values():
         qualified_name = str(entry.qualified_name)
         if getattr(entry, "is_cclass", False):
-            entry_path, line = _entry_location(entry)
             class_scope = getattr(entry.type, "scope", None)
+            if _is_internal_scope(class_scope):
+                logger.debug("Skipping Cython internal class %s", qualified_name)
+                continue
+            entry_path, line = _entry_location(entry)
             if entry_path == source_path and line is not None:
                 declarations.append(
                     Declaration(
@@ -677,6 +680,19 @@ def _python_argument_name(argument: Any) -> str:
 
 # Cython's module name for builtin types such as ``list``.
 _BUILTIN_MODULE = "__builtin__"
+
+
+def _is_internal_scope(scope: Any) -> bool:
+    """Whether Cython created this class for itself.
+
+    Cython marks such scopes ``is_internal``: a ``__pyx_defaults`` class holds the
+    runtime default values of a function's arguments, and a ``__pyx_scope_struct``
+    class holds the variables of a closure, generator, or lambda.
+    """
+    return bool(
+        getattr(scope, "is_internal", False)
+        or getattr(scope, "is_defaults_class_scope", False)
+    )
 
 
 def _extension_type_bases(entry: Any, qualified_name: str) -> tuple[ClassBase, ...]:

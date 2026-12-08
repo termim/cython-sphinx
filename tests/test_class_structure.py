@@ -662,3 +662,43 @@ def test_class_doc_from_both_locates_an_inherited_constructor_docstring_in_the_b
     assert warnings, _output(result)
     expected = f"{(project / 'include' / 'geometry.pyx').resolve()}:5"
     assert all(expected in line for line in warnings), warnings
+
+
+# --- Cython internals ----------------------------------------------------------------
+
+DEFAULTS_PYX = (
+    '"""Defaults."""\n'
+    "\n"
+    "def f(x=[], *, y={}):\n"
+    '    """F."""\n'
+    "\n"
+    "cdef class Box:\n"
+    '    """Box."""\n'
+    "    def m(self, a=[]):\n"
+    '        """M."""\n'
+)
+DEFAULTS_PXD = 'cdef class Box:\n    pass\n'
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"defaults.pyx": DEFAULTS_PYX},
+        {"defaults.pyx": DEFAULTS_PYX, "defaults.pxd": DEFAULTS_PXD},
+    ],
+    ids=["pyx", "pxd-and-pyx"],
+)
+def test_cython_defaults_classes_are_not_rendered(make_sphinx_project, files) -> None:
+    page = _page(
+        ".. autocython:: defaults",
+        "   :members:\n   :private-members:\n   :undoc-members:\n",
+    )
+
+    project, result = _build(make_sphinx_project, page, files=files)
+
+    assert result.returncode == 0, _output(result)
+    objects = _tree(project)
+    assert {"defaults.f", "defaults.Box", "defaults.Box.m"} <= set(objects)
+    html = project / "_build" / "html-1"
+    for name in ("index.html", "genindex.html"):
+        assert "__pyx_defaults" not in (html / name).read_text(encoding="utf-8"), name

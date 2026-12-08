@@ -525,3 +525,56 @@ def test_class_bases_declared_in_the_pxd_survive_the_merge_with_the_pyx(
     assert bases == {"sample.A": (), "sample.B": (ClassBase("A", "sample.A", "sample"),)}
     derived = next(item for item in result.declarations if item.qualified_name == "sample.B")
     assert derived.docstring == "Derived."
+
+
+def test_cython_defaults_classes_are_not_documented(document_module) -> None:
+    # Cython stores the runtime defaults of these functions in internal
+    # ``__pyx_defaults`` extension types; they are not part of the module's API.
+    source = (
+        "def f(x=[], *, y={}):\n"
+        '    """F."""\n'
+        "\n"
+        "cdef class Box:\n"
+        '    """Box."""\n'
+        "    def m(self, a=[]):\n"
+        '        """M."""\n'
+        "\n"
+        "def outer():\n"
+        "    def inner(q=[]):\n"
+        "        pass\n"
+        "    return inner\n"
+    )
+
+    result = document_module({"sample.pyx": source}, include_private=True)
+
+    names = {entry.declaration.qualified_name for entry in result.entries}
+    assert not [name for name in names if "__pyx_" in name]
+    assert {"sample.f", "sample.Box", "sample.Box.m", "sample.outer"} <= names
+
+
+def test_cython_closure_classes_are_not_documented(document_module) -> None:
+    # Closures, generators, and lambdas keep their variables in internal
+    # ``__pyx_scope_struct`` extension types, with one field per variable.
+    source = (
+        "def outer(n):\n"
+        '    """Outer."""\n'
+        "    def inner():\n"
+        "        return n\n"
+        "    return inner\n"
+        "\n"
+        "def gen():\n"
+        '    """Gen."""\n'
+        "    yield 1\n"
+        "\n"
+        "cdef class Box:\n"
+        '    """Box."""\n'
+        "    def m(self):\n"
+        '        """M."""\n'
+        "        return [lambda: self for _ in range(2)]\n"
+    )
+
+    result = document_module({"sample.pyx": source}, include_private=True)
+
+    names = {entry.declaration.qualified_name for entry in result.entries}
+    assert not [name for name in names if "__pyx_" in name]
+    assert {"sample.outer", "sample.gen", "sample.Box", "sample.Box.m"} <= names
