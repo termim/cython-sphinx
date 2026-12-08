@@ -6,6 +6,7 @@ import contextlib
 import io
 import logging
 import re
+import tokenize
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -99,6 +100,9 @@ def parse_module_sources(
         parsed = parsed_files.get(source_path) if source_path is not None else None
         declarations = list(parsed.declarations) if parsed is not None else []
 
+    docstring_file = _module_docstring_file(
+        parsed_files, sources.pyx_path, sources.pxd_path
+    )
     counts = _count_declarations(declarations)
     source_files = set(source_paths)
     for parsed in parsed_files.values():
@@ -112,6 +116,13 @@ def parse_module_sources(
         declaration_counts=counts,
         source_files=tuple(sorted(source_files)),
         raw_diagnostics="\n".join(text for text in raw_diagnostics if text),
+        module_docstring=docstring_file.module_docstring if docstring_file else None,
+        module_docstring_path=(
+            docstring_file.stage_metadata.source_path if docstring_file else None
+        ),
+        module_docstring_line=(
+            docstring_file.module_docstring_line if docstring_file else None
+        ),
     )
 
 
@@ -122,6 +133,62 @@ class _ParsedFile:
     stage_metadata: ParseStageMetadata
     source_files: tuple[Path, ...]
     raw_diagnostics: str
+    module_docstring: str | None = None
+    module_docstring_line: int | None = None
+
+
+def _module_docstring_file(
+    parsed_files: dict[Path, _ParsedFile],
+    pyx_path: Path | None,
+    pxd_path: Path | None,
+) -> _ParsedFile | None:
+    """Return the parsed file whose module docstring documents the module.
+
+    The ``.pyx`` docstring wins; the ``.pxd`` one is the fallback.
+    """
+    for path in (pyx_path, pxd_path):
+        parsed = parsed_files.get(path) if path is not None else None
+        if parsed is not None and parsed.module_docstring is not None:
+            logger.debug(
+                "Module docstring from %s:%s",
+                parsed.stage_metadata.source_path,
+                parsed.module_docstring_line,
+            )
+            return parsed
+    logger.debug("Module docstring: none")
+    return None
+
+
+def _module_docstring(
+    module_node: Any, source_path: Path
+) -> tuple[str | None, int | None]:
+    """Read ``ModuleNode.doc`` and its line, never the scope's ``doc``.
+
+    The scope's ``doc`` gains a ``File: ...`` prefix when ``embed_pos_in_docstring``
+    is set. Cython keeps no position for the docstring itself (the module node is
+    at line 1 even after leading comments), so the line is that of the first
+    significant token in the source, which is the docstring.
+    """
+    docstring = _text(getattr(module_node, "doc", None))
+    if not docstring or not docstring.strip():
+        return None, None
+    return docstring, _first_token_line(source_path)
+
+
+def _first_token_line(source_path: Path) -> int | None:
+    try:
+        with tokenize.open(source_path) as source:
+            for token in tokenize.generate_tokens(source.readline):
+                if token.type not in _INSIGNIFICANT_TOKENS:
+                    return token.start[0]
+    except (OSError, SyntaxError, tokenize.TokenError) as error:
+        logger.debug("Cannot locate the module docstring in %s: %s", source_path, error)
+    return None
+
+
+_INSIGNIFICANT_TOKENS = frozenset(
+    {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.ENCODING}
+)
 
 
 def _source_read_diagnostic(
@@ -199,6 +266,15 @@ def _parse_file(
     raw_diagnostics = error_output.getvalue()
     declarations: list[Declaration] = []
     module_node = captured_trees[0] if captured_trees else pipeline_output
+    module_docstring, module_docstring_line = _module_docstring(
+        module_node, source_path
+    )
+    logger.debug(
+        "Module docstring for %s in %s: line %s",
+        module_name,
+        source_path,
+        module_docstring_line if module_docstring else "none",
+    )
     if hasattr(module_node, "scope"):
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
@@ -223,6 +299,8 @@ def _parse_file(
         stage_metadata=stage_metadata,
         source_files=_context_source_files(context, source_path),
         raw_diagnostics=raw_diagnostics,
+        module_docstring=module_docstring,
+        module_docstring_line=module_docstring_line,
     )
 
 

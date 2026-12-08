@@ -102,6 +102,9 @@ class CythonDocumentation:
     issues: tuple[ResolutionIssue | ParseDiagnostic, ...]
     raw_diagnostics: str = ""
     entries: tuple[DocumentationEntry, ...] = ()
+    module_docstring: str | None = None
+    module_docstring_path: Path | None = None
+    module_docstring_line: int | None = None
 
 
 def document_cython_module(
@@ -601,6 +604,9 @@ def _parsed_documentation(
         issues=(*resolution.issues, *parsed.diagnostics, *selection.issues),
         raw_diagnostics=parsed.raw_diagnostics,
         entries=selection.entries,
+        module_docstring=parsed.module_docstring,
+        module_docstring_path=parsed.module_docstring_path,
+        module_docstring_line=parsed.module_docstring_line,
     )
 
 

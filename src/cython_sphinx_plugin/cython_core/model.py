@@ -60,3 +60,6 @@ class ModuleParseResult:
     declaration_counts: tuple[tuple[str, int], ...]
     source_files: tuple[Path, ...]
     raw_diagnostics: str
+    module_docstring: str | None = None
+    module_docstring_path: Path | None = None
+    module_docstring_line: int | None = None

@@ -363,3 +363,70 @@ def test_nested_python_classes_are_qualified_by_their_enclosing_class(
         "sample.Native": None,
         "sample.Native.method": "sample.Native",
     }
+
+
+# --- Module docstrings ---------------------------------------------------------------
+
+MODULE_DOC_PYX = (
+    "# A comment.\n"
+    "\n"
+    '"""Implementation module.\n'
+    "\n"
+    'More text."""\n'
+    "\n"
+    "def f():\n"
+    "    pass\n"
+)
+IMPLEMENTATION_DOC = "Implementation module.\n\nMore text."
+MODULE_DOC_PXD = '"""Declaration module."""\n\ncdef int g(int x)\n'
+
+
+@pytest.mark.parametrize(
+    ("files", "expected_doc", "expected_file", "expected_line"),
+    [
+        ({"sample.pyx": MODULE_DOC_PYX}, IMPLEMENTATION_DOC, "sample.pyx", 3),
+        ({"sample.pxd": MODULE_DOC_PXD}, "Declaration module.", "sample.pxd", 1),
+        (
+            {"sample.pxd": MODULE_DOC_PXD, "sample.pyx": MODULE_DOC_PYX},
+            IMPLEMENTATION_DOC,
+            "sample.pyx",
+            3,
+        ),
+        (
+            {"sample.pxd": MODULE_DOC_PXD, "sample.pyx": "def f():\n    pass\n"},
+            "Declaration module.",
+            "sample.pxd",
+            1,
+        ),
+    ],
+)
+def test_module_docstring_comes_from_the_pyx_then_the_pxd(
+    document_module,
+    files: dict[str, str],
+    expected_doc: str,
+    expected_file: str,
+    expected_line: int,
+) -> None:
+    result = document_module(files)
+
+    assert result.module_docstring == expected_doc
+    assert result.module_docstring_path is not None
+    assert result.module_docstring_path.name == expected_file
+    assert result.module_docstring_line == expected_line
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"sample.pyx": "def f():\n    pass\n"},
+        {"sample.pxd": "cdef int g(int x)\n"},
+        {"sample.pyx": '""""""\ndef f():\n    pass\n'},
+        {"sample.pyx": 'def f():\n    """Function doc, not module doc."""\n'},
+    ],
+)
+def test_module_without_a_docstring_reports_none(document_module, files) -> None:
+    result = document_module(files)
+
+    assert result.module_docstring is None
+    assert result.module_docstring_path is None
+    assert result.module_docstring_line is None
