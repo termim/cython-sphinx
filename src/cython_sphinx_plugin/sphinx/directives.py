@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -29,6 +28,11 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     document_cython_object,
     rendered_entries,
 )
+from cython_sphinx_plugin.services.class_content import (
+    CLASS_CONTENTS,
+    ClassContent,
+    separated_special_members,
+)
 from cython_sphinx_plugin.services.option_defaults import (
     DEFAULTABLE_OPTIONS,
     apply_default_options,
@@ -40,26 +44,28 @@ from cython_sphinx_plugin.services.source_resolver import (
 from cython_sphinx_plugin.sphinx.config import (
     MEMBER_ORDERS,
     SIGNATURE_STYLES,
+    get_class_content,
+    get_class_signature,
     get_default_member_order,
     get_default_options,
+    get_docstring_signature,
+    get_inherit_docstrings,
     get_source_search_paths,
 )
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     decide_skip,
-    event_what,
     process_docstring,
-    process_signature,
+)
+from cython_sphinx_plugin.sphinx.rendering import (
+    DeclarationRenderer,
+    Rendering,
+    append_docstring,
+    docstring_lines,
 )
 
 logger = logging.getLogger(__name__)
 
-_KIND_DIRECTIVES = {
-    "function": "function",
-    "python_class": "class",
-    "extension_type": "type",
-    "field": "field",
-}
 
 
 def _members_option(argument: str | None) -> tuple[str, ...]:
@@ -104,10 +110,14 @@ def _signature_style_option(argument: str | None) -> str:
 
 
 # Defaultable options that take no value.
-_FLAG_OPTIONS = frozenset({"undoc-members", "extern-members", "no-index", "no-index-entry"})
+_FLAG_OPTIONS = frozenset(
+    {"undoc-members", "extern-members", "no-index", "no-index-entry", "show-inheritance"}
+)
 # Index options passed through to every generated domain directive.
 _INDEX_OPTIONS = ("no-index", "no-index-entry")
 _OBJECT_OPTIONS = frozenset(_INDEX_OPTIONS)
+# autodoc's automodule does not accept ``class-doc-from``; only autoclass does.
+_MODULE_OPTIONS = tuple(name for name in DEFAULTABLE_OPTIONS if name != "class-doc-from")
 
 
 def _defaultable_option_spec(names: Iterable[str]) -> OptionSpec:
@@ -129,6 +139,35 @@ def _names_option(argument: str) -> tuple[str, ...]:
     return tuple(name.strip() for name in argument.split(",") if name.strip())
 
 
+def _inherited_members_option(
+    effective: Mapping[str, str | None],
+) -> frozenset[str] | None:
+    """Convert ``inherited-members`` like autodoc: no value means ``object``."""
+    if "inherited-members" not in effective:
+        return None
+    value = (effective["inherited-members"] or "").strip()
+    if not value:
+        return frozenset({"object"})
+    if value == "None":
+        return frozenset()
+    return frozenset(_names_option(value))
+
+
+def _class_content_option(
+    effective: Mapping[str, str | None], app: Sphinx
+) -> ClassContent:
+    """Return ``class-doc-from``, else the configured class content."""
+    if "class-doc-from" not in effective:
+        return get_class_content(app)
+    value = (effective["class-doc-from"] or "").strip()
+    if value not in CLASS_CONTENTS:
+        choices = ", ".join(CLASS_CONTENTS)
+        raise OptionError(
+            f"Invalid :class-doc-from: option {value!r}; expected one of: {choices}."
+        )
+    return value  # type: ignore[return-value]
+
+
 def _selection_option(
     effective: Mapping[str, str | None],
     name: str,
@@ -146,17 +185,6 @@ def _selection_option(
     return names
 
 
-@dataclass(frozen=True)
-class _Rendering:
-    """Settings shared by every declaration one directive renders."""
-
-    app: Sphinx
-    signature_style: str
-    event_options: CythonEventOptions
-    index_flags: tuple[str, ...]
-    content_target: str | None
-
-
 class _ParserBackedDirective(SphinxDirective):
     """Shared rendering of parser-backed Cython declarations into the domain."""
 
@@ -172,6 +200,9 @@ class _ParserBackedDirective(SphinxDirective):
     accepted_options: ClassVar[frozenset[str]] = frozenset(DEFAULTABLE_OPTIONS)
     # Whether ``members`` was given or defaulted; set by run_for_app.
     members_requested = False
+    # Class docstring source and docstring inheritance; set by run_for_app.
+    class_content: ClassContent = "class"
+    inherit_docstrings = True
     # Parser of a ``members`` value.
     members_parser: ClassVar[Callable[[str | None], tuple[str, ...]]] = staticmethod(
         _members_option
@@ -203,14 +234,19 @@ class _ParserBackedDirective(SphinxDirective):
         """Convert merged raw option values; raise OptionError for invalid ones."""
         member_order = self._member_order(app, effective)
         exclude = effective.get("exclude-members")
+        special = _selection_option(effective, "special-members", _names_option)
+        if get_class_signature(app) == "separated":
+            special = separated_special_members(special)
         return MemberOptions(
             members=_selection_option(effective, "members", self.members_parser),
             undoc_members="undoc-members" in effective,
             private_members=_selection_option(effective, "private-members", _names_option),
-            special_members=_selection_option(effective, "special-members", _names_option),
+            special_members=special,
             exclude_members=frozenset(_names_option(exclude) if exclude else ()),
             extern_members="extern-members" in effective,
             member_order=member_order,
+            inherited_members=_inherited_members_option(effective),
+            show_inheritance="show-inheritance" in effective,
         )
 
     def _member_order(
@@ -261,10 +297,12 @@ class _ParserBackedDirective(SphinxDirective):
         effective = self._effective_options(app)
         try:
             member_options = self._member_options(app, effective)
+            self.class_content = _class_content_option(effective, app)
         except OptionError as error:
             logger.error(str(error), location=location)
             return []
         self.members_requested = member_options.members is not None
+        self.inherit_docstrings = get_inherit_docstrings(app)
         search_paths = get_source_search_paths(app)
         result = self._document(subject_name, search_paths, member_options)
         self._report(result, search_paths, location)
@@ -345,7 +383,7 @@ class _ParserBackedDirective(SphinxDirective):
             self.arguments[0],
             dict(count_declarations(declarations)),
         )
-        rendering = _Rendering(
+        rendering = Rendering(
             app=app,
             signature_style=signature_style,
             event_options=options,
@@ -353,12 +391,22 @@ class _ParserBackedDirective(SphinxDirective):
             content_target=next(
                 (e.declaration.qualified_name for e in kept if e.is_target), None
             ),
+            class_content=self.class_content,
+            class_signature=get_class_signature(app),
+            docstring_signature=get_docstring_signature(app),
+            show_inheritance=member_options.show_inheritance,
+            class_bases=dict(result.class_bases),
+            class_members=dict(result.class_members),
         )
         generated = StringList()
         if self.renders_module_docstring:
             self._module_docstring_rst(app, result, options, generated)
             self._append_content(generated, indent="")
-        self._declaration_rst(declarations, rendering, generated)
+        DeclarationRenderer(
+            rendering,
+            generated,
+            lambda lines, indent: self._append_content(lines, indent=indent),
+        ).render(kept)
         return generated
 
     def _parse(self, generated: StringList, subject_name: str) -> list[nodes.Node]:
@@ -437,7 +485,7 @@ class _ParserBackedDirective(SphinxDirective):
         generated: StringList,
     ) -> None:
         """Append the processed module docstring as plain body content."""
-        lines = _docstring_lines(result.module_docstring)
+        lines = docstring_lines(result.module_docstring)
         lines = process_docstring(app, "module", result.module_name, options, lines)
         if not any(line.strip() for line in lines):
             logger.debug("No module docstring rendered for %s", result.module_name)
@@ -447,8 +495,8 @@ class _ParserBackedDirective(SphinxDirective):
         )
         source = str(path) if path is not None else self.get_location()
         first_line = (result.module_docstring_line or 1) - 1
-        original_count = len(_docstring_lines(result.module_docstring))
-        _append_docstring(
+        original_count = len(docstring_lines(result.module_docstring))
+        append_docstring(
             generated, lines, source, first_line, original_count, indent=""
         )
         generated.append("", source, first_line)
@@ -476,83 +524,6 @@ class _ParserBackedDirective(SphinxDirective):
             self.arguments[0],
         )
 
-    def _declaration_rst(
-        self,
-        declarations: tuple[Declaration, ...],
-        rendering: _Rendering,
-        generated: StringList,
-    ) -> None:
-        for declaration in declarations:
-            if self._declaration_header(declaration, rendering, generated):
-                self._declaration_body(declaration, rendering, generated)
-
-    def _declaration_header(
-        self,
-        declaration: Declaration,
-        rendering: _Rendering,
-        generated: StringList,
-    ) -> bool:
-        """Append the domain directive and its options; False for a bad signature."""
-        try:
-            signature = _qualified_signature(declaration)
-        except ValueError as error:
-            logger.error(
-                "Malformed Cython signature for %s: %s",
-                declaration.qualified_name,
-                error,
-                location=f"{declaration.source_path}:{declaration.line}",
-            )
-            return False
-        signature = process_signature(
-            rendering.app,
-            event_what(declaration),
-            declaration.qualified_name,
-            rendering.event_options,
-            signature,
-        )
-
-        source = str(declaration.source_path)
-        generated.append(
-            f".. cython:{_KIND_DIRECTIVES[declaration.kind]}:: {signature}",
-            source,
-            declaration.line - 1,
-        )
-        if rendering.signature_style == "short":
-            display_name = _short_display_name(declaration)
-            generated.append(f"   :display-name: {display_name}", source, declaration.line)
-            logger.debug(
-                "Using display name %s for Cython target %s",
-                display_name,
-                declaration.qualified_name,
-            )
-        for flag in rendering.index_flags:
-            generated.append(f"   :{flag}:", source, declaration.line)
-        return True
-
-    def _declaration_body(
-        self,
-        declaration: Declaration,
-        rendering: _Rendering,
-        generated: StringList,
-    ) -> None:
-        """Append the processed docstring and, for the target, the directive content."""
-        source = str(declaration.source_path)
-        original = _docstring_lines(declaration.docstring)
-        lines = process_docstring(
-            rendering.app,
-            event_what(declaration),
-            declaration.qualified_name,
-            rendering.event_options,
-            list(original),
-        )
-        if lines:
-            generated.append("", source, declaration.line)
-            _append_docstring(
-                generated, lines, source, declaration.line, len(original), indent="   "
-            )
-        if declaration.qualified_name == rendering.content_target:
-            self._append_content(generated, indent="   ")
-        generated.append("", source, declaration.line)
 
 
 def _event_options(
@@ -571,52 +542,11 @@ def _event_options(
             "member-order": member_options.member_order,
         }
     )
+    if member_options.inherited_members is not None:
+        values["inherited-members"] = set(member_options.inherited_members)
+    if member_options.show_inheritance:
+        values["show-inheritance"] = True
     return CythonEventOptions(values)
-
-
-def _docstring_lines(docstring: str | None) -> list[str]:
-    """Split a docstring into lines and remove its indentation, as autodoc does.
-
-    Unlike ``inspect.cleandoc``, no line is dropped, so line offsets keep pointing at
-    the source.
-    """
-    if not docstring:
-        return []
-    lines = docstring.expandtabs(8).splitlines()
-    indents = [len(line) - len(line.lstrip()) for line in lines[1:] if line.strip()]
-    margin = min(indents, default=0)
-    return [lines[0].lstrip(), *(line[margin:].rstrip() for line in lines[1:])]
-
-
-def _append_docstring(
-    generated: StringList,
-    lines: list[str],
-    source: str,
-    first_line: int,
-    original_count: int,
-    *,
-    indent: str,
-) -> None:
-    """Append docstring ``lines`` located at their source lines when possible.
-
-    When event handlers changed the number of lines, offsets no longer match the
-    source, so every line is reported at the docstring's first line.
-    """
-    mapped = len(lines) == original_count
-    if not mapped:
-        logger.debug(
-            "Docstring line count changed (%d -> %d); reporting %s lines at %d",
-            original_count,
-            len(lines),
-            source,
-            first_line + 1,
-        )
-    for offset, line in enumerate(lines):
-        generated.append(
-            f"{indent}{line}" if line else "",
-            source,
-            first_line + offset if mapped else first_line,
-        )
 
 
 @contextmanager
@@ -674,8 +604,9 @@ class AutoCython(_ParserBackedDirective):
 
     renders_module_docstring = True
 
+    accepted_options = frozenset(_MODULE_OPTIONS)
     option_spec: ClassVar[OptionSpec] = {
-        **_defaultable_option_spec(DEFAULTABLE_OPTIONS),
+        **_defaultable_option_spec(_MODULE_OPTIONS),
         "signature-style": _signature_style_option,
     }
 
@@ -697,7 +628,12 @@ class AutoCython(_ParserBackedDirective):
         search_paths: SourceSearchPaths,
         options: MemberOptions,
     ) -> CythonDocumentation:
-        return document_cython_module(subject_name, search_paths, options=options)
+        return document_cython_module(
+            subject_name,
+            search_paths,
+            options=options,
+            inherit_docstrings=self.inherit_docstrings,
+        )
 
 
 # Issues that already explain why a single-object directive renders nothing.
@@ -735,6 +671,7 @@ class _AutoCythonObject(_ParserBackedDirective):
             object_kind=self.object_kind,
             module_name=self.options.get("module"),
             options=options,
+            inherit_docstrings=self.inherit_docstrings,
         )
         logger.debug(
             "Resolved Cython %s %s to module %s",
@@ -793,14 +730,6 @@ AUTO_OBJECT_DIRECTIVES: dict[str, type[_AutoCythonObject]] = {
 }
 
 
-def _short_display_name(declaration: Declaration) -> str:
-    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
-    if declaration.member_parent is None:
-        return name
-    owner = declaration.member_parent.rsplit(".", maxsplit=1)[-1]
-    return f"{owner}.{name}"
-
-
 def register_directives(app: Sphinx) -> None:
     """Register ``autocython`` and the ``cython:auto*`` directives with ``app``."""
     logger.debug("Registering the autocython directive")
@@ -821,19 +750,3 @@ def _bind_to_app(
 
     AppBound.__name__ = AppBound.__qualname__ = f"AppBound{directive.__name__}"
     return AppBound
-
-
-def _qualified_signature(declaration: Declaration) -> str:
-    signature = declaration.signature or declaration.qualified_name
-    if declaration.kind == "function":
-        head, separator, arguments = signature.partition("(")
-        if not separator or not head.split():
-            raise ValueError("Function signature has no argument list or name.")
-        name = head.split()[-1]
-        prefix = head[: -len(name)]
-        return f"{prefix}{declaration.qualified_name}({arguments}"
-
-    parts = signature.rsplit(maxsplit=1)
-    if len(parts) == 1:
-        return declaration.qualified_name
-    return f"{parts[0]} {declaration.qualified_name}"

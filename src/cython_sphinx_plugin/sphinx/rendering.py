@@ -1,0 +1,360 @@
+"""Generate Cython domain directives for parser-backed declarations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+from docutils.statemachine import StringList
+from sphinx.application import Sphinx
+from sphinx.util import logging
+
+from cython_sphinx_plugin.cython_core.model import Declaration
+from cython_sphinx_plugin.services.class_content import (
+    ClassContent,
+    class_docstring,
+    constructor_parameters,
+    split_docstring_signatures,
+)
+from cython_sphinx_plugin.services.cython_documentation_service import (
+    DocumentationEntry,
+)
+from cython_sphinx_plugin.services.inheritance import ResolvedBase, short_name
+from cython_sphinx_plugin.sphinx.events import (
+    CythonEventOptions,
+    event_what,
+    process_bases,
+    process_docstring,
+    process_signature,
+)
+
+logger = logging.getLogger(__name__)
+
+KIND_DIRECTIVES = {
+    "function": "function",
+    "python_class": "class",
+    "extension_type": "type",
+    "field": "field",
+}
+
+
+@dataclass(frozen=True)
+class Rendering:
+    """Settings shared by every declaration one directive renders."""
+
+    app: Sphinx
+    signature_style: str
+    event_options: CythonEventOptions
+    index_flags: tuple[str, ...]
+    content_target: str | None
+    class_content: ClassContent = "class"
+    class_signature: str = "mixed"
+    docstring_signature: bool = True
+    show_inheritance: bool = False
+    class_bases: Mapping[str, tuple[ResolvedBase, ...]] = field(default_factory=dict)
+    class_members: Mapping[str, tuple[Declaration, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    """Signature lines and docstring lines, with locations, of one declaration."""
+
+    target_signature: str
+    signatures: list[str]
+    lines: list[str]
+    locations: list[tuple[str, int]]
+
+
+class DeclarationRenderer:
+    """Append the domain directives of rendered entries to a StringList."""
+
+    def __init__(
+        self,
+        rendering: Rendering,
+        generated: StringList,
+        append_content: Callable[[StringList, str], None],
+    ) -> None:
+        self._rendering = rendering
+        self._generated = generated
+        self._append_content_callback = append_content
+
+    def _append_content(self, generated: StringList, *, indent: str) -> None:
+        self._append_content_callback(generated, indent)
+
+    def render(self, kept: tuple[DocumentationEntry, ...]) -> None:
+        """Render entries, nesting members inside their class when it is rendered."""
+        names = {entry.declaration.qualified_name for entry in kept}
+        children: dict[str | None, list[DocumentationEntry]] = {}
+        for entry in kept:
+            parent = entry.declaration.member_parent
+            children.setdefault(parent if parent in names else None, []).append(entry)
+
+        def render(parent: str | None, indent: str) -> None:
+            for entry in children.get(parent, ()):
+                declaration = entry.declaration
+                logger.debug(
+                    "Rendering %s at nesting depth %d",
+                    declaration.qualified_name,
+                    len(indent) // 3,
+                )
+                prepared = self._prepare(entry)
+                if prepared is None:
+                    continue
+                self._header(declaration, prepared, indent)
+                self._body(entry, prepared, indent)
+                render(declaration.qualified_name, indent + "   ")
+                self._generated.append("", str(declaration.source_path), declaration.line)
+
+        render(None, "")
+
+    def _prepare(self, entry: DocumentationEntry) -> _Prepared | None:
+        """Build the signatures and docstring lines; None after a malformed signature."""
+        declaration = entry.declaration
+        try:
+            own_signature = _qualified_signature(declaration)
+        except ValueError as error:
+            logger.error(
+                "Malformed Cython signature for %s: %s",
+                declaration.qualified_name,
+                error,
+                location=f"{declaration.source_path}:{declaration.line}",
+            )
+            return None
+
+        lines, locations = self._docstring_parts(entry)
+        signatures = [own_signature]
+        signature_source = "declaration"
+        if declaration.kind == "function" and self._rendering.docstring_signature:
+            found, rest = split_docstring_signatures(
+                "\n".join(lines), short_name(declaration.qualified_name)
+            )
+            if found:
+                skipped = len(found)
+                while skipped < len(lines) and not lines[skipped].strip():
+                    skipped += 1
+                lines, locations = lines[skipped:], locations[skipped:]
+                prefix = _signature_prefix(own_signature)
+                signatures = [f"{prefix}{signature}" for signature in found]
+                signature_source = "docstring"
+        elif _is_class_kind(declaration) and self._rendering.class_signature == "mixed":
+            members = self._rendering.class_members.get(declaration.qualified_name, ())
+            parameters = constructor_parameters(declaration, members)
+            if parameters is not None:
+                signatures = [f"{own_signature}({parameters})"]
+                signature_source = "constructor"
+        logger.debug(
+            "Signature source of %s: %s", declaration.qualified_name, signature_source
+        )
+
+        what = event_what(declaration)
+        name = declaration.qualified_name
+        app, options = self._rendering.app, self._rendering.event_options
+        signatures = [
+            process_signature(app, what, name, options, signature)
+            for signature in signatures
+        ]
+        processed = process_docstring(app, what, name, options, list(lines))
+        if len(processed) != len(lines):
+            first = locations[0] if locations else _location(declaration)
+            logger.debug(
+                "Docstring line count of %s changed (%d -> %d); reporting at %s:%d",
+                name,
+                len(lines),
+                len(processed),
+                first[0],
+                first[1] + 1,
+            )
+            locations = [first] * len(processed)
+        return _Prepared(own_signature, signatures, processed, locations)
+
+    def _docstring_parts(
+        self, entry: DocumentationEntry
+    ) -> tuple[list[str], list[tuple[str, int]]]:
+        """Return docstring lines and the source location of each line."""
+        declaration = entry.declaration
+        own_location = (
+            str(entry.docstring_path or declaration.source_path),
+            entry.docstring_line or declaration.line,
+        )
+        if not _is_class_kind(declaration):
+            parts = [(declaration.docstring, own_location)]
+        else:
+            members = self._rendering.class_members.get(declaration.qualified_name, ())
+            parts = [
+                (
+                    part.text,
+                    own_location if part.source is declaration else _location(part.source),
+                )
+                for part in class_docstring(declaration, members, self._rendering.class_content)
+            ]
+        lines: list[str] = []
+        locations: list[tuple[str, int]] = []
+        for text, (source, first_line) in parts:
+            part_lines = docstring_lines(text)
+            if not part_lines:
+                continue
+            if lines:
+                lines.append("")
+                locations.append((source, first_line))
+            lines.extend(part_lines)
+            locations.extend((source, first_line + offset) for offset in range(len(part_lines)))
+        return lines, locations
+
+    def _header(self, declaration: Declaration, prepared: _Prepared, indent: str) -> None:
+        """Append the domain directive, its signature lines, and its options."""
+        source = str(declaration.source_path)
+        directive = f"{indent}.. cython:{KIND_DIRECTIVES[declaration.kind]}:: "
+        first, *others = prepared.signatures
+        self._generated.append(f"{directive}{first}", source, declaration.line - 1)
+        for signature in others:
+            self._generated.append(f"{indent}   {signature}", source, declaration.line - 1)
+        options = f"{indent}   "
+        self._generated.append(
+            f"{options}:target-signature: {prepared.target_signature}",
+            source,
+            declaration.line,
+        )
+        if self._rendering.signature_style == "short":
+            display_name = _short_display_name(declaration)
+            self._generated.append(
+                f"{options}:display-name: {display_name}", source, declaration.line
+            )
+            logger.debug(
+                "Using display name %s for Cython target %s",
+                display_name,
+                declaration.qualified_name,
+            )
+        for flag in self._rendering.index_flags:
+            self._generated.append(f"{options}:{flag}:", source, declaration.line)
+
+    def _body(self, entry: DocumentationEntry, prepared: _Prepared, indent: str) -> None:
+        """Append the Bases line, the docstring, and, for the target, the content."""
+        declaration = entry.declaration
+        body = f"{indent}   "
+        if _is_class_kind(declaration) and self._rendering.show_inheritance:
+            self._bases_line(declaration, body)
+        if prepared.lines:
+            self._generated.append("", *prepared.locations[0])
+            for line, (source, offset) in zip(prepared.lines, prepared.locations):
+                self._generated.append(f"{body}{line}" if line else "", source, offset)
+        if declaration.qualified_name == self._rendering.content_target:
+            self._append_content(self._generated, indent=body)
+        self._generated.append("", str(declaration.source_path), declaration.line)
+
+    def _bases_line(self, declaration: Declaration, indent: str) -> None:
+        """Append ``Bases: ...`` after the bases went through ``cython-process-bases``."""
+        name = declaration.qualified_name
+        resolved = self._rendering.class_bases.get(name, ())
+        kinds = {
+            base.name: base.declaration.kind for base in resolved if base.declaration
+        }
+        bases = process_bases(
+            self._rendering.app,
+            name,
+            self._rendering.event_options,
+            [base.name for base in resolved] or ["object"],
+        )
+        references = ", ".join(_base_reference(base, kinds) for base in bases)
+        logger.debug("Bases line of %s: %s", name, references)
+        source = str(declaration.source_path)
+        self._generated.append("", source, declaration.line)
+        self._generated.append(f"{indent}Bases: {references}", source, declaration.line - 1)
+
+
+def docstring_lines(docstring: str | None) -> list[str]:
+    """Split a docstring into lines and remove its indentation, as autodoc does.
+
+    Unlike ``inspect.cleandoc``, no line is dropped, so line offsets keep pointing at
+    the source.
+    """
+    if not docstring:
+        return []
+    lines = docstring.expandtabs(8).splitlines()
+    indents = [len(line) - len(line.lstrip()) for line in lines[1:] if line.strip()]
+    margin = min(indents, default=0)
+    return [lines[0].lstrip(), *(line[margin:].rstrip() for line in lines[1:])]
+
+
+def append_docstring(
+    generated: StringList,
+    lines: list[str],
+    source: str,
+    first_line: int,
+    original_count: int,
+    *,
+    indent: str,
+) -> None:
+    """Append docstring ``lines`` located at their source lines when possible.
+
+    When event handlers changed the number of lines, offsets no longer match the
+    source, so every line is reported at the docstring's first line.
+    """
+    mapped = len(lines) == original_count
+    if not mapped:
+        logger.debug(
+            "Docstring line count changed (%d -> %d); reporting %s lines at %d",
+            original_count,
+            len(lines),
+            source,
+            first_line + 1,
+        )
+    for offset, line in enumerate(lines):
+        generated.append(
+            f"{indent}{line}" if line else "",
+            source,
+            first_line + offset if mapped else first_line,
+        )
+
+
+def _is_class_kind(declaration: Declaration) -> bool:
+    return declaration.kind in ("extension_type", "python_class")
+
+
+def _location(declaration: Declaration) -> tuple[str, int]:
+    """The location of a declaration's first docstring line, as a StringList offset."""
+    return str(declaration.source_path), declaration.line
+
+
+# Keywords kept in front of a signature read from a docstring.
+_SIGNATURE_KEYWORDS = frozenset({"def", "cpdef", "cdef"})
+
+
+def _signature_prefix(signature: str) -> str:
+    """Return ``keyword qualified.name`` of a function signature, without its types."""
+    words = signature.partition("(")[0].split()
+    keyword = words[0] if words and words[0] in _SIGNATURE_KEYWORDS else ""
+    return f"{keyword} {words[-1]}".strip()
+
+
+def _base_reference(base: str, kinds: Mapping[str, str]) -> str:
+    """Render one base: a Cython role, reST written by a handler, else ``py:class``."""
+    if base in kinds:
+        role = "type" if kinds[base] == "extension_type" else "class"
+        return f":cython:{role}:`{base}`"
+    if "`" in base:
+        return base
+    return f":py:class:`{base}`"
+
+
+def _short_display_name(declaration: Declaration) -> str:
+    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
+    if declaration.member_parent is None:
+        return name
+    owner = declaration.member_parent.rsplit(".", maxsplit=1)[-1]
+    return f"{owner}.{name}"
+
+
+def _qualified_signature(declaration: Declaration) -> str:
+    signature = declaration.signature or declaration.qualified_name
+    if declaration.kind == "function":
+        head, separator, arguments = signature.partition("(")
+        if not separator or not head.split():
+            raise ValueError("Function signature has no argument list or name.")
+        name = head.split()[-1]
+        prefix = head[: -len(name)]
+        return f"{prefix}{declaration.qualified_name}({arguments}"
+
+    parts = signature.rsplit(maxsplit=1)
+    if len(parts) == 1:
+        return declaration.qualified_name
+    return f"{parts[0]} {declaration.qualified_name}"

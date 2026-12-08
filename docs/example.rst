@@ -127,6 +127,24 @@ underscore-prefixed members are private by default:
 .. cython:autoclass:: shapes.Canvas
    :members:
 
+An extension type derived from ``geometry.Point``, which ``shapes`` cimports.
+``:show-inheritance:`` adds the ``Bases`` line, which links to the ``geometry`` output
+above, and ``:inherited-members:`` adds ``norm``, inherited from ``geometry.Point`` with
+its docstring. The signature shows the constructor parameters of the inherited
+``__init__``:
+
+.. code-block:: rst
+
+   .. cython:autoclass:: shapes.Marker
+      :members:
+      :show-inheritance:
+      :inherited-members:
+
+.. cython:autoclass:: shapes.Marker
+   :members:
+   :show-inheritance:
+   :inherited-members:
+
 These targets work with the same roles as the ``autocython`` output: the source of
 :cython:func:`shapes.Circle.area` is ``:cython:func:`shapes.Circle.area```.
 

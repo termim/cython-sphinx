@@ -38,16 +38,23 @@ EXPECTED_SHAPES_OBJECTS = {
     "shapes.Circle.area": "cython:function",
     "shapes.Canvas": "cython:class",
     "shapes.Canvas.add": "cython:function",
+    "shapes.Marker": "cython:type",
+    "shapes.Marker.describe": "cython:function",
+    "shapes.Marker.norm": "cython:function",
 }
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
 EXPECTED_SHAPES_SIGNATURES = (
     "cpdef double shapes.scale(double value, double factor)",
-    "cdef class shapes.Circle",
+    "cdef class shapes.Circle(radius=1.0)",
     "cpdef double shapes.Circle.area(",
-    "class shapes.Canvas",
+    "class shapes.Canvas()",
     "def shapes.Canvas.add(self, shape)",
+    # Constructor parameters inherited from geometry.Point.__init__.
+    "cdef class shapes.Marker(x=0.0, y=0.0)",
+    "def shapes.Marker.describe(self)",
+    "cpdef double shapes.Marker.norm(",
 )
 
 

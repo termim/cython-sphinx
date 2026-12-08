@@ -187,6 +187,24 @@ def process_signature(
     return result
 
 
+def process_bases(
+    app: Sphinx,
+    name: str,
+    options: CythonEventOptions,
+    bases: list[str],
+) -> list[str]:
+    """Let ``cython-process-bases`` handlers edit ``bases`` in place.
+
+    autodoc's ``autodoc-process-bases`` is not emitted: its handlers expect classes.
+    """
+    before = list(bases)
+    logger.debug("Emitting %s for %s with %s", PROCESS_BASES, name, bases)
+    app.emit(PROCESS_BASES, name, None, options, bases)
+    if bases != before:
+        logger.debug("Bases of %s changed by event handlers: %s -> %s", name, before, bases)
+    return bases
+
+
 def _emit_firstresult(
     app: Sphinx, event: str, name: str, arguments: tuple[object, ...]
 ) -> object:

@@ -1,3 +1,6 @@
+from geometry cimport Point
+
+
 cdef class Circle:
     cdef public double radius
 
@@ -5,3 +8,7 @@ cdef class Circle:
 
 
 cpdef double scale(double value, double factor)
+
+
+cdef class Marker(Point):
+    cdef public str label

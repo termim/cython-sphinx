@@ -41,6 +41,10 @@ class CythonObjectDescription(ObjectDescription[str]):
     option_spec: ClassVar[OptionSpec] = {
         **ObjectDescription.option_spec,
         "display-name": directives.unchanged,
+        # Internal: the declaration's own signature, which identifies the target
+        # whatever signature is displayed (docstring signatures, constructor
+        # parameters), so that keys and anchors stay stable.
+        "target-signature": directives.unchanged,
     }
 
     def handle_signature(
@@ -82,6 +86,13 @@ class CythonObjectDescription(ObjectDescription[str]):
         logger.debug(
             "Parsed Cython %s signature as %s", self.objtype, qualified_name
         )
+        if qualified_name in self.names:
+            logger.debug(
+                "Signature line %r of %s is display only; its target is registered "
+                "by the first line",
+                signature,
+                qualified_name,
+            )
         return qualified_name
 
     def add_target_and_index(
@@ -91,6 +102,7 @@ class CythonObjectDescription(ObjectDescription[str]):
         signode: addnodes.desc_signature,
     ) -> None:
         domain: CythonDomain = self.env.get_domain("cython")
+        signature = self._target_signature(signature)
         anchor = _target_id(self.objtype, qualified_name, signature)
         logger.debug(
             "Adding Cython target %s (%s) with anchor %s",
@@ -133,6 +145,27 @@ class CythonObjectDescription(ObjectDescription[str]):
             self.objtype,
             accepted,
         )
+
+
+    def _target_signature(self, signature: str) -> str:
+        """Return the signature that identifies the target (key and anchor)."""
+        target = self.options.get("target-signature")
+        if target:
+            if target != signature:
+                logger.debug(
+                    "Using target signature %r instead of displayed %r",
+                    target,
+                    signature,
+                )
+            signature = target
+        if self.objtype in _CLASS_TYPES and "(" in signature:
+            logger.debug("Ignoring the parameter list of %r for the anchor", signature)
+            signature = signature.split("(", maxsplit=1)[0].rstrip()
+        return signature
+
+
+# Object types whose signature may carry constructor parameters.
+_CLASS_TYPES = frozenset({"class", "type"})
 
 
 class CythonDomain(Domain):
@@ -373,6 +406,8 @@ def _qualified_name(signature: str, object_type: str) -> str:
         if "(" not in signature:
             return ""
         prefix = signature.split("(", maxsplit=1)[0]
+    elif object_type in _CLASS_TYPES:
+        prefix = signature.split("(", maxsplit=1)[0]
     elif object_type == "field":
         prefix = signature.split(":", maxsplit=1)[0]
 
@@ -394,7 +429,7 @@ def _signature_with_display_name(
     display_name: str,
     object_type: str,
 ) -> str:
-    if object_type == "function":
+    if object_type == "function" or object_type in _CLASS_TYPES:
         header = signature.partition("(")[0]
     elif object_type == "field":
         header = signature.partition(":")[0]

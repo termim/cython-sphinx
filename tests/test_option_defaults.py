@@ -149,10 +149,10 @@ def test_dropped_autodoc_keys_are_reported_at_debug_level_only(caplog) -> None:
     caplog.set_level(logging.DEBUG, logger="cython_sphinx_plugin.services.option_defaults")
 
     resolved = resolve_default_options(
-        {"imported-members": True, "show-inheritance": True}, {}, inherit=True
+        {"imported-members": True, "ignore-module-all": True}, {}, inherit=True
     )
 
-    assert resolved.ignored_autodoc_keys == ("imported-members", "show-inheritance")
+    assert resolved.ignored_autodoc_keys == ("imported-members", "ignore-module-all")
     assert resolved.issues == ()
     assert any(
         record.levelno == logging.DEBUG and "imported-members" in record.getMessage()
@@ -164,7 +164,7 @@ def test_dropped_autodoc_keys_are_reported_at_debug_level_only(caplog) -> None:
     ("cython", "code"),
     [
         ({"bogus": True}, "unknown-default-option"),
-        ({"show-inheritance": True}, "unknown-default-option"),
+        ({"ignore-module-all": True}, "unknown-default-option"),
         ({"members": 3}, "invalid-default-option"),
         ({"members": False}, "invalid-default-option"),
     ],
@@ -197,3 +197,29 @@ def test_values_keep_a_stable_option_order() -> None:
         "undoc-members",
         "exclude-members",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "autodoc_value", "expected"),
+    [
+        ("show-inheritance", True, None),
+        ("inherited-members", True, None),
+        ("inherited-members", "Exception", "Exception"),
+        ("class-doc-from", "init", "init"),
+    ],
+)
+def test_class_structure_options_default_from_autodoc(
+    name: str, autodoc_value: str | bool, expected: str | None
+) -> None:
+    defaults = resolve_default_options({name: autodoc_value}, {}, inherit=True)
+
+    assert name in AUTODOC_OPTIONS
+    assert name not in EXTENDABLE_OPTIONS
+    assert apply_default_options({}, defaults, accepted=ALL_ACCEPTED) == {name: expected}
+
+
+def test_class_doc_from_default_skips_directives_that_do_not_accept_it() -> None:
+    defaults = resolve_default_options({"class-doc-from": "both"}, {}, inherit=True)
+    accepted = ALL_ACCEPTED - {"class-doc-from"}
+
+    assert apply_default_options({}, defaults, accepted=accepted) == {}

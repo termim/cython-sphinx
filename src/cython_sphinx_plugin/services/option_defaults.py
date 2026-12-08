@@ -21,6 +21,9 @@ DEFAULTABLE_OPTIONS: tuple[str, ...] = (
     "no-index",
     "no-index-entry",
     "extern-members",
+    "show-inheritance",
+    "inherited-members",
+    "class-doc-from",
 )
 # The subset that has the same meaning in ``autodoc_default_options``.
 AUTODOC_OPTIONS: tuple[str, ...] = tuple(

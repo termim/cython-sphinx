@@ -9,6 +9,7 @@ from sphinx.application import Sphinx
 from sphinx.config import Config
 from sphinx.util import logging
 
+from cython_sphinx_plugin.services.class_content import CLASS_CONTENTS, ClassContent
 from cython_sphinx_plugin.services.cython_documentation_service import MemberOrder
 from cython_sphinx_plugin.services.option_defaults import (
     DefaultOptions,
@@ -25,6 +26,36 @@ logger = logging.getLogger(__name__)
 SignatureStyle = Literal["qualified", "short"]
 SIGNATURE_STYLES: tuple[SignatureStyle, ...] = ("qualified", "short")
 MEMBER_ORDERS: tuple[MemberOrder, ...] = ("alphabetical", "bysource", "groupwise")
+ClassSignature = Literal["mixed", "separated"]
+CLASS_SIGNATURES: tuple[ClassSignature, ...] = ("mixed", "separated")
+
+# cython_<name>: (autodoc_<name>, accepted values, autodoc's default, description).
+_CLASS_SETTINGS: dict[str, tuple[str, tuple[object, ...], object, str]] = {
+    "cython_class_signature": (
+        "autodoc_class_signature",
+        CLASS_SIGNATURES,
+        "mixed",
+        "Show constructor parameters after the class name ('mixed') or as a member.",
+    ),
+    "cython_class_content": (
+        "autoclass_content",
+        CLASS_CONTENTS,
+        "class",
+        "Class docstring from the class, __init__, or both.",
+    ),
+    "cython_inherit_docstrings": (
+        "autodoc_inherit_docstrings",
+        (True, False),
+        True,
+        "Take blank docstrings from the same member of the resolved base classes.",
+    ),
+    "cython_docstring_signature": (
+        "autodoc_docstring_signature",
+        (True, False),
+        True,
+        "Read signatures from the first lines of function and method docstrings.",
+    ),
+}
 
 
 def register_config(app: Sphinx) -> None:
@@ -71,7 +102,10 @@ def register_config(app: Sphinx) -> None:
         types=(bool,),
         description="Start from autodoc_default_options and autodoc_member_order.",
     )
+    for name, (_, _, _, description) in _CLASS_SETTINGS.items():
+        app.add_config_value(name, None, "env", description=description)
     app.connect("config-inited", _validate_default_options)
+    app.connect("config-inited", _validate_class_settings)
 
 
 def _validate_default_options(app: Sphinx, config: Config) -> None:
@@ -81,6 +115,67 @@ def _validate_default_options(app: Sphinx, config: Config) -> None:
     for issue in defaults.issues:
         logger.warning(issue.message, location=location, type="cython", subtype="config")
     logger.debug("Effective Cython default options: %r", defaults.as_dict())
+
+
+def _validate_class_settings(app: Sphinx, config: Config) -> None:
+    """Report invalid class-structure settings once, at ``conf.py``."""
+    for name, (_, accepted, _, _) in _CLASS_SETTINGS.items():
+        value = getattr(config, name)
+        if value is None or _is_accepted(value, accepted):
+            continue
+        choices = ", ".join(repr(choice) for choice in accepted)
+        logger.warning(
+            "Invalid %s %r; expected None or one of: %s. Using the fallback value.",
+            name,
+            value,
+            choices,
+            location=_config_location(app, name),
+            type="cython",
+            subtype="config",
+        )
+    for name in _CLASS_SETTINGS:
+        logger.debug("Effective %s: %r", name, _class_setting(app, name))
+
+
+def _is_accepted(value: object, accepted: tuple[object, ...]) -> bool:
+    # ``True == 1``: compare types as well, so that 1 is not a valid bool setting.
+    return any(type(value) is type(choice) and value == choice for choice in accepted)
+
+
+def _class_setting(app: Sphinx, name: str) -> object:
+    """Return a class setting: its cython value, the autodoc value, else the default."""
+    autodoc_name, accepted, default, _ = _CLASS_SETTINGS[name]
+    value = getattr(app.config, name)
+    if value is not None and _is_accepted(value, accepted):
+        logger.debug("%s = %r (source: cython)", name, value)
+        return value
+    if app.config.cython_inherit_autodoc_defaults:
+        autodoc_value = _optional_config(app, autodoc_name)
+        if autodoc_value is not None and _is_accepted(autodoc_value, accepted):
+            logger.debug("%s = %r (source: %s)", name, autodoc_value, autodoc_name)
+            return autodoc_value
+    logger.debug("%s = %r (source: default)", name, default)
+    return default
+
+
+def get_class_signature(app: Sphinx) -> ClassSignature:
+    """Return the effective ``cython_class_signature``."""
+    return _class_setting(app, "cython_class_signature")  # type: ignore[return-value]
+
+
+def get_class_content(app: Sphinx) -> ClassContent:
+    """Return the effective ``cython_class_content``."""
+    return _class_setting(app, "cython_class_content")  # type: ignore[return-value]
+
+
+def get_inherit_docstrings(app: Sphinx) -> bool:
+    """Return the effective ``cython_inherit_docstrings``."""
+    return bool(_class_setting(app, "cython_inherit_docstrings"))
+
+
+def get_docstring_signature(app: Sphinx) -> bool:
+    """Return the effective ``cython_docstring_signature``."""
+    return bool(_class_setting(app, "cython_docstring_signature"))
 
 
 def _config_location(app: Sphinx, name: str) -> str | None:

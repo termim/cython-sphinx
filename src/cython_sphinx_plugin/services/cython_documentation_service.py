@@ -126,6 +126,9 @@ class CythonDocumentation:
     module_docstring_line: int | None = None
     # The resolved bases of each documented class, when show-inheritance is on.
     class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
+    # Every member of each documented class, selected or not: own members first,
+    # then members found through its bases (for constructors and their docstrings).
+    class_members: tuple[tuple[str, tuple[Declaration, ...]], ...] = ()
 
 
 def document_cython_module(
@@ -239,6 +242,7 @@ class _Selection:
     issues: tuple[ResolutionIssue, ...] = ()
     extra_source_files: tuple[Path, ...] = ()
     class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
+    class_members: tuple[tuple[str, tuple[Declaration, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -272,13 +276,33 @@ class _Inheritance:
                 (declaration.qualified_name, self.resolver.direct_bases(declaration))
                 for declaration in classes
             )
+        class_members = tuple(
+            (declaration.qualified_name, self._all_members(declaration))
+            for declaration in classes
+        )
         return replace(
             selection,
             entries=entries,
             issues=(*selection.issues, *issues),
             extra_source_files=self.resolver.source_files,
             class_bases=class_bases,
+            class_members=class_members,
         )
+
+    def _all_members(self, class_declaration: Declaration) -> tuple[Declaration, ...]:
+        name = class_declaration.qualified_name
+        members = [item for item in self.declarations if item.member_parent == name]
+        if not class_declaration.bases:
+            return tuple(members)
+        seen = {short_name(item.qualified_name) for item in members}
+        for base in self.resolver.linearize(class_declaration):
+            for member in self.resolver.members(base.name):
+                member_name = short_name(member.qualified_name)
+                if member_name not in seen:
+                    seen.add(member_name)
+                    members.append(member)
+        logger.debug("All members of %s: %d", name, len(members))
+        return tuple(members)
 
 
 def _annotated_entry(
@@ -811,6 +835,7 @@ def _parsed_documentation(
         module_docstring_path=parsed.module_docstring_path,
         module_docstring_line=parsed.module_docstring_line,
         class_bases=selection.class_bases,
+        class_members=selection.class_members,
     )
 
 
