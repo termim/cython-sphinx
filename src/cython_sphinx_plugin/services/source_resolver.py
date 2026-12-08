@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 IssueSeverity = Literal["warning", "error"]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -137,8 +140,14 @@ def _valid_module_name(module_name: str) -> bool:
 def resolve_module_source(
     module_name: str,
     search_paths: SourceSearchPaths,
+    *,
+    search_include_dirs: bool = False,
 ) -> ModuleResolution:
-    """Find one unambiguous `.pxd`/`.pyx` pair for a qualified module."""
+    """Find one unambiguous `.pxd`/`.pyx` pair for a qualified module.
+
+    With ``search_include_dirs``, the include directories are searched when no source
+    root contains the module, with the same single-match rule.
+    """
     if search_paths.issues:
         return ModuleResolution(
             module_name=module_name,
@@ -161,22 +170,16 @@ def resolve_module_source(
         )
 
     module_path = Path(*module_name.split("."))
-    candidates: list[ModuleSources] = []
-    for root in search_paths.source_roots:
-        base_path = root / module_path
-        pxd_path = base_path.with_suffix(".pxd")
-        pyx_path = base_path.with_suffix(".pyx")
-        existing_pxd = pxd_path.resolve() if pxd_path.is_file() else None
-        existing_pyx = pyx_path.resolve() if pyx_path.is_file() else None
-        if existing_pxd is not None or existing_pyx is not None:
-            candidates.append(
-                ModuleSources(
-                    module_name=module_name,
-                    source_root=root,
-                    pxd_path=existing_pxd,
-                    pyx_path=existing_pyx,
-                )
-            )
+    candidates = _module_candidates(module_name, module_path, search_paths.source_roots)
+    if not candidates and search_include_dirs:
+        candidates = _module_candidates(
+            module_name, module_path, search_paths.include_dirs
+        )
+        logger.debug(
+            "Searched include directories for %s: %d candidate(s)",
+            module_name,
+            len(candidates),
+        )
 
     if not candidates:
         searched_roots = ", ".join(str(root) for root in search_paths.source_roots)
@@ -218,3 +221,26 @@ def resolve_module_source(
         include_dirs=search_paths.include_dirs,
         sources=candidates[0],
     )
+
+
+def _module_candidates(
+    module_name: str, module_path: Path, roots: tuple[Path, ...]
+) -> list[ModuleSources]:
+    """Return the module's sources under each root that contains them."""
+    candidates: list[ModuleSources] = []
+    for root in roots:
+        base_path = root / module_path
+        pxd_path = base_path.with_suffix(".pxd")
+        pyx_path = base_path.with_suffix(".pyx")
+        existing_pxd = pxd_path.resolve() if pxd_path.is_file() else None
+        existing_pyx = pyx_path.resolve() if pyx_path.is_file() else None
+        if existing_pxd is not None or existing_pyx is not None:
+            candidates.append(
+                ModuleSources(
+                    module_name=module_name,
+                    source_root=root,
+                    pxd_path=existing_pxd,
+                    pyx_path=existing_pyx,
+                )
+            )
+    return candidates

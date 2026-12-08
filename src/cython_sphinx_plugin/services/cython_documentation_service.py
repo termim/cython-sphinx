@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Literal
 
@@ -15,6 +15,16 @@ from cython_sphinx_plugin.cython_core.model import (
     ParseDiagnostic,
 )
 from cython_sphinx_plugin.cython_core.parser import parse_module_sources
+from cython_sphinx_plugin.services.inheritance import (
+    BaseResolver,
+    DocstringSource,
+    ResolvedBase,
+    inherited_docstring,
+    inherited_members,
+    is_class,
+    short_name,
+    unresolved_base_issue,
+)
 from cython_sphinx_plugin.services.source_resolver import (
     ModuleResolution,
     ModuleSources,
@@ -72,6 +82,10 @@ class MemberOptions:
     exclude_members: frozenset[str] = field(default_factory=frozenset)
     extern_members: bool = False
     member_order: MemberOrder = "alphabetical"
+    # Class names whose members are not inherited; None: inherited members are off.
+    # The option without a value is ``frozenset({"object"})``.
+    inherited_members: frozenset[str] | None = None
+    show_inheritance: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +97,11 @@ class DocumentationEntry:
     skip_reason: SkipReason | None = None
     parent_kind: ParentKind | None = None
     is_target: bool = False
+    # The base class defining an inherited member; None for own members.
+    inherited_from: str | None = None
+    # Where the docstring was written when it is not at the declaration (inherited).
+    docstring_path: Path | None = None
+    docstring_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +124,8 @@ class CythonDocumentation:
     module_docstring: str | None = None
     module_docstring_path: Path | None = None
     module_docstring_line: int | None = None
+    # The resolved bases of each documented class, when show-inheritance is on.
+    class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
 
 
 def document_cython_module(
@@ -112,6 +133,7 @@ def document_cython_module(
     search_paths: SourceSearchPaths,
     *,
     options: MemberOptions,
+    inherit_docstrings: bool = True,
 ) -> CythonDocumentation:
     """Resolve and parse one module, then select its members like autodoc."""
     resolution = resolve_module_source(module_name, search_paths)
@@ -119,8 +141,13 @@ def document_cython_module(
         return _unresolved_documentation(module_name, resolution.issues)
 
     parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
-    selection = _select_module_members(parsed.declarations, options)
-    return _parsed_documentation(module_name, resolution, parsed, selection)
+    inheritance = _apply_inheritance(
+        module_name, parsed.declarations, search_paths, options, inherit_docstrings
+    )
+    selection = _select_module_members(inheritance.declarations, options)
+    return _parsed_documentation(
+        module_name, resolution, parsed, inheritance.annotate(selection, options)
+    )
 
 
 def document_cython_object(
@@ -130,6 +157,7 @@ def document_cython_object(
     object_kind: ObjectKind,
     module_name: str | None = None,
     options: MemberOptions | None = None,
+    inherit_docstrings: bool = True,
 ) -> CythonDocumentation:
     """Resolve the module of one class, method, or function and select it.
 
@@ -145,10 +173,22 @@ def document_cython_object(
         return _unresolved_documentation(lookup.qualified_target, lookup.issues)
 
     parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
-    selection = _select_object(
-        parsed.declarations, lookup.qualified_target, object_kind, options
+    inheritance = _apply_inheritance(
+        resolution.module_name,
+        parsed.declarations,
+        search_paths,
+        options,
+        inherit_docstrings,
     )
-    return _parsed_documentation(resolution.module_name, resolution, parsed, selection)
+    selection = _select_object(
+        inheritance.declarations, lookup.qualified_target, object_kind, options
+    )
+    return _parsed_documentation(
+        resolution.module_name,
+        resolution,
+        parsed,
+        inheritance.annotate(selection, options),
+    )
 
 
 def rendered_entries(
@@ -197,6 +237,172 @@ class _Selection:
     entries: tuple[DocumentationEntry, ...] = ()
     unmatched_members: tuple[str, ...] = ()
     issues: tuple[ResolutionIssue, ...] = ()
+    extra_source_files: tuple[Path, ...] = ()
+    class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
+
+
+@dataclass(frozen=True)
+class _Inheritance:
+    """Declarations with inherited members and docstrings, and what they came from."""
+
+    declarations: tuple[Declaration, ...]
+    resolver: BaseResolver
+    inherited_from: tuple[tuple[str, str], ...] = ()
+    docstring_sources: tuple[tuple[str, DocstringSource], ...] = ()
+
+    def annotate(self, selection: _Selection, options: MemberOptions) -> _Selection:
+        """Attach inheritance details, base warnings, and base sources to a selection."""
+        inherited_from = dict(self.inherited_from)
+        sources = dict(self.docstring_sources)
+        entries = tuple(
+            _annotated_entry(entry, inherited_from, sources) for entry in selection.entries
+        )
+        classes = [entry.declaration for entry in entries if is_class(entry.declaration)]
+        issues: list[ResolutionIssue] = []
+        if options.inherited_members is not None:
+            for declaration in classes:
+                issue = unresolved_base_issue(
+                    declaration, self.resolver, options.inherited_members
+                )
+                if issue is not None:
+                    issues.append(issue)
+        class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
+        if options.show_inheritance or options.inherited_members is not None:
+            class_bases = tuple(
+                (declaration.qualified_name, self.resolver.direct_bases(declaration))
+                for declaration in classes
+            )
+        return replace(
+            selection,
+            entries=entries,
+            issues=(*selection.issues, *issues),
+            extra_source_files=self.resolver.source_files,
+            class_bases=class_bases,
+        )
+
+
+def _annotated_entry(
+    entry: DocumentationEntry,
+    inherited_from: dict[str, str],
+    sources: dict[str, DocstringSource],
+) -> DocumentationEntry:
+    name = entry.declaration.qualified_name
+    source = sources.get(name)
+    if name not in inherited_from and source is None:
+        return entry
+    return replace(
+        entry,
+        inherited_from=inherited_from.get(name),
+        docstring_path=source.path if source else None,
+        docstring_line=source.line if source else None,
+    )
+
+
+def _apply_inheritance(
+    module_name: str,
+    declarations: tuple[Declaration, ...],
+    search_paths: SourceSearchPaths,
+    options: MemberOptions,
+    inherit_docstrings: bool,
+) -> _Inheritance:
+    """Add inherited members and docstrings before selection, so filters see them."""
+    resolver = BaseResolver(module_name, declarations, search_paths)
+    own: list[Declaration] = []
+    appended: list[Declaration] = []
+    inherited_from: dict[str, str] = {}
+    sources: dict[str, DocstringSource] = {}
+    members_by_class: dict[str, list[Declaration]] = {}
+    for declaration in declarations:
+        if declaration.member_parent is not None:
+            members_by_class.setdefault(declaration.member_parent, []).append(declaration)
+
+    classes = {item.qualified_name: item for item in declarations if is_class(item)}
+    for declaration in declarations:
+        own.append(
+            _with_inherited_docstring(declaration, classes, resolver, sources)
+            if inherit_docstrings
+            else declaration
+        )
+    if options.inherited_members is not None:
+        for name, class_declaration in classes.items():
+            if not class_declaration.bases:
+                continue
+            members = inherited_members(
+                class_declaration,
+                members_by_class.get(name, ()),
+                resolver,
+                options.inherited_members,
+            )
+            for member in members:
+                declaration = member.declaration
+                if inherit_docstrings:
+                    declaration = _inherited_member_docstring(
+                        declaration, member.defined_in, class_declaration, resolver, sources
+                    )
+                inherited_from[declaration.qualified_name] = member.defined_in
+                appended.append(declaration)
+    elif any(item.bases for item in classes.values()):
+        logger.debug(
+            "inherited-members is off; skipping unresolved bases of %s", module_name
+        )
+    logger.debug(
+        "Inheritance in %s: %d inherited member(s), %d inherited docstring(s)",
+        module_name,
+        len(appended),
+        len(sources),
+    )
+    return _Inheritance(
+        declarations=(*own, *appended),
+        resolver=resolver,
+        inherited_from=tuple(inherited_from.items()),
+        docstring_sources=tuple(sources.items()),
+    )
+
+
+def _with_inherited_docstring(
+    declaration: Declaration,
+    classes: dict[str, Declaration],
+    resolver: BaseResolver,
+    sources: dict[str, DocstringSource],
+) -> Declaration:
+    if (declaration.docstring or "").strip():
+        return declaration
+    if is_class(declaration):
+        if not declaration.bases:
+            return declaration
+        found = inherited_docstring(None, resolver.linearize(declaration), resolver)
+    else:
+        owner = classes.get(declaration.member_parent or "")
+        if owner is None or not owner.bases:
+            return declaration
+        found = inherited_docstring(
+            short_name(declaration.qualified_name), resolver.linearize(owner), resolver
+        )
+    if found is None:
+        return declaration
+    docstring, source = found
+    sources[declaration.qualified_name] = source
+    return replace(declaration, docstring=docstring)
+
+
+def _inherited_member_docstring(
+    declaration: Declaration,
+    defined_in: str,
+    subclass: Declaration,
+    resolver: BaseResolver,
+    sources: dict[str, DocstringSource],
+) -> Declaration:
+    if (declaration.docstring or "").strip():
+        return declaration
+    order = resolver.linearize(subclass)
+    names = [base.name for base in order]
+    later = order[names.index(defined_in) + 1 :] if defined_in in names else ()
+    found = inherited_docstring(short_name(declaration.qualified_name), later, resolver)
+    if found is None:
+        return declaration
+    docstring, source = found
+    sources[declaration.qualified_name] = source
+    return replace(declaration, docstring=docstring)
 
 
 def _select_module_members(
@@ -220,7 +426,7 @@ def _select_module_members(
     listed_classes = {
         item.qualified_name
         for item in declarations
-        if _is_class(item) and item.qualified_name in listed
+        if is_class(item) and item.qualified_name in listed
     }
     candidates = [
         (item, item.qualified_name in listed)
@@ -277,7 +483,7 @@ def _skip_reason(
     listed: bool,
 ) -> SkipReason | None:
     """Classify a member like autodoc's ``_should_keep_member``; None keeps it."""
-    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
+    name = short_name(declaration.qualified_name)
     if name in options.exclude_members:
         return "excluded"
     if declaration.visibility == "extern" and not options.extern_members:
@@ -345,7 +551,7 @@ def _order_entries(
         index, entry = item
         if member_order == "bysource":
             return (0, "", index)
-        name = entry.declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
+        name = short_name(entry.declaration.qualified_name)
         rank = _group_rank(entry.declaration) if member_order == "groupwise" else 0
         return (rank, name, index)
 
@@ -371,17 +577,13 @@ def _order_entries(
 
 
 def _group_rank(declaration: Declaration) -> int:
-    if _is_class(declaration):
+    if is_class(declaration):
         return _GROUP_RANKS["class"]
     if declaration.kind == "field":
         return _GROUP_RANKS["field"]
     if declaration.member_parent is None:
         return _GROUP_RANKS["function"]
     return _GROUP_RANKS["method"]
-
-
-def _is_class(declaration: Declaration) -> bool:
-    return declaration.kind in ("extension_type", "python_class")
 
 
 def _select_object(
@@ -594,11 +796,12 @@ def _parsed_documentation(
 ) -> CythonDocumentation:
     kept = rendered_entries(selection.entries, lambda entry: entry.default_skip)
     declarations = tuple(entry.declaration for entry in kept)
+    source_files = tuple(sorted({*parsed.source_files, *selection.extra_source_files}))
     return CythonDocumentation(
         module_name=module_name,
         sources=resolution.sources,
         declarations=declarations,
-        source_files=parsed.source_files,
+        source_files=source_files,
         emitted_counts=count_declarations(declarations),
         unmatched_members=selection.unmatched_members,
         issues=(*resolution.issues, *parsed.diagnostics, *selection.issues),
@@ -607,6 +810,7 @@ def _parsed_documentation(
         module_docstring=parsed.module_docstring,
         module_docstring_path=parsed.module_docstring_path,
         module_docstring_line=parsed.module_docstring_line,
+        class_bases=selection.class_bases,
     )
 
 
