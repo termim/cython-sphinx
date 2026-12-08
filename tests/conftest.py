@@ -39,10 +39,35 @@ def _write_cython_sources(
     )
 
 
+def legacy_member_options(members, include_private: bool, include_extern: bool):
+    """Translate the pre-autodoc fixture keywords into ``MemberOptions``.
+
+    Undocumented members are shown and source order is kept, as before; the private
+    flag shows both private and special (dunder) names.
+    """
+    from cython_sphinx_plugin.services.cython_documentation_service import (
+        ALL,
+        MemberOptions,
+    )
+
+    if isinstance(members, tuple) and "*" in members:
+        members = ALL
+    hidden = ALL if include_private else None
+    return MemberOptions(
+        members=members,
+        undoc_members=True,
+        private_members=hidden,
+        special_members=hidden,
+        extern_members=include_extern,
+        member_order="bysource",
+    )
+
+
 @pytest.fixture
 def document_module(tmp_path: Path):
     """Write Cython sources and return the public documentation service result."""
     from cython_sphinx_plugin.services.cython_documentation_service import (
+        ALL,
         document_cython_module,
     )
 
@@ -54,15 +79,14 @@ def document_module(tmp_path: Path):
         members: tuple[str, ...] | None = None,
         include_private: bool = False,
         include_extern: bool = False,
+        options=None,
     ):
         search_paths = _write_cython_sources(tmp_path, files, include_files)
-        return document_cython_module(
-            module_name,
-            search_paths,
-            members=members,
-            include_private=include_private,
-            include_extern=include_extern,
-        )
+        if options is None:
+            options = legacy_member_options(
+                members if members else ALL, include_private, include_extern
+            )
+        return document_cython_module(module_name, search_paths, options=options)
 
     return document
 
@@ -71,6 +95,7 @@ def document_module(tmp_path: Path):
 def document_object(tmp_path: Path):
     """Write Cython sources and document one class, method, or function."""
     from cython_sphinx_plugin.services.cython_documentation_service import (
+        ALL,
         document_cython_object,
     )
 
@@ -84,16 +109,18 @@ def document_object(tmp_path: Path):
         members: tuple[str, ...] | None = None,
         include_private: bool = False,
         include_extern: bool = False,
+        options=None,
     ):
         search_paths = _write_cython_sources(tmp_path, files, include_files)
+        if options is None:
+            selected = None if members is None else (members or ALL)
+            options = legacy_member_options(selected, include_private, include_extern)
         return document_cython_object(
             target,
             search_paths,
             object_kind=object_kind,
             module_name=module_name,
-            members=members,
-            include_private=include_private,
-            include_extern=include_extern,
+            options=options,
         )
 
     return document

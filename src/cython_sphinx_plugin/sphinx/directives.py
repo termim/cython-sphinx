@@ -17,7 +17,10 @@ from sphinx.util.typing import OptionSpec
 
 from cython_sphinx_plugin.cython_core.model import Declaration, ParseDiagnostic
 from cython_sphinx_plugin.services.cython_documentation_service import (
+    ALL,
     CythonDocumentation,
+    MemberOptions,
+    MemberSelection,
     ObjectKind,
     document_cython_module,
     document_cython_object,
@@ -348,13 +351,36 @@ class AutoCython(_ParserBackedDirective):
     def _document(
         self, subject_name: str, search_paths: SourceSearchPaths
     ) -> CythonDocumentation:
+        members = self.options.get("members")
         return document_cython_module(
             subject_name,
             search_paths,
-            members=self.options.get("members"),
-            include_private="private-members" in self.options,
-            include_extern="extern-members" in self.options,
+            options=_legacy_member_options(
+                ALL if members is None else members, self.options
+            ),
         )
+
+
+def _legacy_member_options(
+    members: tuple[str, ...] | None, options: dict[str, object]
+) -> MemberOptions:
+    """Reproduce the pre-autodoc member behaviour (replaced by Task 15 of plan 0003).
+
+    Undocumented members are shown, source order is kept, and the private flag
+    shows both private and special (dunder) names.
+    """
+    selection: MemberSelection = members
+    if members is not None and (not members or "*" in members):
+        selection = ALL
+    hidden: MemberSelection = ALL if "private-members" in options else None
+    return MemberOptions(
+        members=selection,
+        undoc_members=True,
+        private_members=hidden,
+        special_members=hidden,
+        extern_members="extern-members" in options,
+        member_order="bysource",
+    )
 
 
 # Issues that already explain why a single-object directive renders nothing.
@@ -386,9 +412,7 @@ class _AutoCythonObject(_ParserBackedDirective):
             search_paths,
             object_kind=self.object_kind,
             module_name=self.options.get("module"),
-            members=self.options.get("members"),
-            include_private="private-members" in self.options,
-            include_extern="extern-members" in self.options,
+            options=_legacy_member_options(self.options.get("members"), self.options),
         )
         logger.debug(
             "Resolved Cython %s %s to module %s",
