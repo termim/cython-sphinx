@@ -44,7 +44,7 @@ def test_autodoc_coexists_with_autocython_and_cross_references(
                 "Declarations\n============\n\n"
                 ".. automodule:: runtime_api\n"
                    "   :members:\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             ),
             "usage.rst": (
                 "Usage\n=====\n\n"
@@ -74,7 +74,7 @@ def test_configured_cimport_builds_without_warnings(make_sphinx_project) -> None
         pages={
             "index.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             )
         },
     )
@@ -98,7 +98,7 @@ def test_missing_cimport_warning_is_located_and_keeps_documentable_objects(
         pages={
             "index.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             )
         },
     )
@@ -117,7 +117,7 @@ def test_editing_pxd_dependency_rebuilds_autocython_output(make_sphinx_project) 
         pages={
             "index.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             )
         },
     )
@@ -151,7 +151,7 @@ def test_editing_included_pxd_dependency_rebuilds_autocython_output(
         pages={
             "index.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             )
         },
     )
@@ -196,7 +196,7 @@ def test_serial_and_parallel_builds_have_equivalent_targets_and_references(
             ),
             "api.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             ),
             "guide.rst": (
                 "Guide\n=====\n\n"
@@ -290,8 +290,8 @@ def test_short_signature_style_preserves_qualified_targets(
         ),
         "api.rst": (
             "Declarations\n============\n\n"
-            ".. autocython:: sample\n\n"
-            ".. autocython:: native\n"
+            ".. autocython:: sample\n   :members:\n   :undoc-members:\n\n"
+            ".. autocython:: native\n   :members:\n   :undoc-members:\n"
         ),
         "guide.rst": (
             "Guide\n=====\n\n"
@@ -357,7 +357,7 @@ def test_signature_style_directive_option_overrides_global_setting(
     short_pages = {
         "index.rst": (
             "API\n===\n\n"
-            ".. autocython:: sample\n"
+            ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             "   :signature-style: short\n"
         )
     }
@@ -376,7 +376,7 @@ def test_signature_style_directive_option_overrides_global_setting(
     qualified_pages = {
         "index.rst": (
             "API\n===\n\n"
-            ".. autocython:: sample\n"
+            ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             "   :signature-style: qualified\n"
         )
     }
@@ -407,7 +407,7 @@ def test_invalid_signature_styles_emit_errors_without_fallback(
     directive_style: str | None,
     diagnostic: str,
 ) -> None:
-    directive = ".. autocython:: sample\n"
+    directive = ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
     if directive_style is not None:
         directive += f"   :signature-style: {directive_style}\n"
     project = make_sphinx_project(
@@ -431,8 +431,8 @@ def test_duplicate_cython_targets_emit_a_warning(make_sphinx_project) -> None:
         pages={
             "index.rst": (
                 "Declarations\n============\n\n"
-                ".. autocython:: sample\n\n"
-                ".. autocython:: sample\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n\n"
+                ".. autocython:: sample\n   :members:\n   :undoc-members:\n"
             )
         },
     )
@@ -508,7 +508,7 @@ def test_myst_page_renders_autocython_and_resolves_references(
         pages={
             "index.md": (
                 "# API\n\n"
-                "```{autocython} sample\n```\n\n"
+                "```{autocython} sample\n:members:\n:undoc-members:\n```\n\n"
                 "See {cython:func}`sample.answer`, {cython:type}`sample.Point` and "
                 "{cython:class}`sample.Widget`.\n"
             )
@@ -536,8 +536,8 @@ def test_duplicate_cython_targets_in_a_myst_page_emit_a_warning(
         pages={
             "index.md": (
                 "# Declarations\n\n"
-                "```{autocython} sample\n```\n\n"
-                "```{autocython} sample\n```\n"
+                "```{autocython} sample\n:members:\n:undoc-members:\n```\n\n"
+                "```{autocython} sample\n:members:\n:undoc-members:\n```\n"
             )
         },
     )
@@ -564,12 +564,12 @@ def test_rst_and_myst_pages_cross_reference_each_other_in_parallel(
                 "API\n===\n\n"
                 ".. toctree::\n\n"
                 "   markdown\n\n"
-                ".. autocython:: first\n\n"
+                ".. autocython:: first\n   :members:\n   :undoc-members:\n\n"
                 "See :cython:func:`second.two`.\n"
             ),
             "markdown.md": (
                 "# Markdown\n\n"
-                "```{autocython} second\n```\n\n"
+                "```{autocython} second\n:members:\n:undoc-members:\n```\n\n"
                 "See {cython:func}`first.one`.\n"
             ),
         },
@@ -593,7 +593,7 @@ def test_myst_page_applies_members_and_signature_style_options(
         pages={
             "index.md": (
                 "# API\n\n"
-                "```{autocython} sample\n"
+                "```{autocython} sample\n:members:\n:undoc-members:\n"
                 ":members: answer\n"
                 ":signature-style: short\n"
                 "```\n\n"
@@ -620,8 +620,16 @@ def test_myst_page_applies_members_and_signature_style_options(
 @pytest.mark.parametrize(
     ("page_name", "page", "extensions"),
     [
-        ("index.rst", "API\n===\n\n.. autocython:: broken\n", ()),
-        ("index.md", "# API\n\n```{autocython} broken\n```\n", ("myst_parser",)),
+        (
+            "index.rst",
+            "API\n===\n\n.. autocython:: broken\n   :members:\n   :undoc-members:\n",
+            (),
+        ),
+        (
+            "index.md",
+            "# API\n\n```{autocython} broken\n:members:\n:undoc-members:\n```\n",
+            ("myst_parser",),
+        ),
     ],
     ids=["rst", "myst"],
 )
@@ -675,7 +683,11 @@ def test_paired_source_docstring_warning_points_at_the_pyx_line(
                 "    return value\n"
             ),
         },
-        pages={"index.rst": "API\n===\n\n.. autocython:: paired\n"},
+        pages={
+            "index.rst": (
+                "API\n===\n\n.. autocython:: paired\n   :members:\n   :undoc-members:\n"
+            )
+        },
     )
 
     result = build_sphinx(project, warning_is_error=False)
@@ -759,7 +771,7 @@ def test_single_object_directives_render_one_declaration_each(
         (None, ["sample.Box"], ":cython:type:`sample.Box`", "type"),
         (
             "",
-            ["sample.Box", "sample.Box.size", "sample.Box.grow", "sample.Box.describe"],
+            ["sample.Box", "sample.Box.describe", "sample.Box.grow", "sample.Box.size"],
             ":cython:field:`sample.Box.size`",
             "field",
         ),
@@ -779,7 +791,11 @@ def test_autoclass_members_option_selects_direct_members(
     reference: str,
     reference_type: str,
 ) -> None:
-    option = "" if members is None else f"   :members: {members}".rstrip() + "\n"
+    option = (
+        ""
+        if members is None
+        else f"   :members: {members}".rstrip() + "\n   :undoc-members:\n"
+    )
     project = make_sphinx_project(
         cython_files=OBJECT_FILES,
         pages={

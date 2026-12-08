@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -20,6 +21,7 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     ALL,
     CythonDocumentation,
     MemberOptions,
+    MemberOrder,
     MemberSelection,
     ObjectKind,
     count_declarations,
@@ -27,12 +29,19 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     document_cython_object,
     rendered_entries,
 )
+from cython_sphinx_plugin.services.option_defaults import (
+    DEFAULTABLE_OPTIONS,
+    apply_default_options,
+)
 from cython_sphinx_plugin.services.source_resolver import (
     ResolutionIssue,
     SourceSearchPaths,
 )
 from cython_sphinx_plugin.sphinx.config import (
+    MEMBER_ORDERS,
     SIGNATURE_STYLES,
+    get_default_member_order,
+    get_default_options,
     get_source_search_paths,
 )
 from cython_sphinx_plugin.sphinx.events import (
@@ -94,10 +103,64 @@ def _signature_style_option(argument: str | None) -> str:
     return argument
 
 
+# Defaultable options that take no value.
+_FLAG_OPTIONS = frozenset({"undoc-members", "extern-members", "no-index", "no-index-entry"})
+# Index options passed through to every generated domain directive.
+_INDEX_OPTIONS = ("no-index", "no-index-entry")
+_OBJECT_OPTIONS = frozenset(_INDEX_OPTIONS)
+
+
+def _defaultable_option_spec(names: Iterable[str]) -> OptionSpec:
+    """Keep raw values so that defaults can be merged before conversion."""
+    spec: OptionSpec = {}
+    for name in names:
+        spec[name] = directives.flag if name in _FLAG_OPTIONS else directives.unchanged
+        if name not in _INDEX_OPTIONS:
+            spec[f"no-{name}"] = directives.flag
+    spec["noindex"] = directives.flag
+    return spec
+
+
+class OptionError(ValueError):
+    """An invalid directive option value, reported at the directive."""
+
+
+def _names_option(argument: str) -> tuple[str, ...]:
+    return tuple(name.strip() for name in argument.split(",") if name.strip())
+
+
+def _selection_option(
+    effective: Mapping[str, str | None],
+    name: str,
+    parse: Callable[[str], tuple[str, ...]],
+) -> MemberSelection:
+    if name not in effective:
+        return None
+    value = effective[name]
+    try:
+        names = () if value is None else parse(value)
+    except ValueError as error:
+        raise OptionError(f"Invalid :{name}: option: {error}") from error
+    if not names or "*" in names:
+        return ALL
+    return names
+
+
+@dataclass(frozen=True)
+class _Rendering:
+    """Settings shared by every declaration one directive renders."""
+
+    app: Sphinx
+    signature_style: str
+    event_options: CythonEventOptions
+    index_flags: tuple[str, ...]
+    content_target: str | None
+
+
 class _ParserBackedDirective(SphinxDirective):
     """Shared rendering of parser-backed Cython declarations into the domain."""
 
-    has_content = False
+    has_content = True
     required_arguments = 1
     optional_arguments = 0
     final_argument_whitespace = False
@@ -105,12 +168,66 @@ class _ParserBackedDirective(SphinxDirective):
     subject = "module"
     # Whether the module docstring is rendered before the declarations.
     renders_module_docstring: ClassVar[bool] = False
+    # Defaultable options this directive accepts.
+    accepted_options: ClassVar[frozenset[str]] = frozenset(DEFAULTABLE_OPTIONS)
+    # Whether ``members`` was given or defaulted; set by run_for_app.
+    members_requested = False
+    # Parser of a ``members`` value.
+    members_parser: ClassVar[Callable[[str | None], tuple[str, ...]]] = staticmethod(
+        _members_option
+    )
 
     def _document(
-        self, subject_name: str, search_paths: SourceSearchPaths
+        self,
+        subject_name: str,
+        search_paths: SourceSearchPaths,
+        options: MemberOptions,
     ) -> CythonDocumentation:
         """Return the declarations this directive renders."""
         raise NotImplementedError
+
+    def _effective_options(self, app: Sphinx) -> dict[str, str | None]:
+        """Merge the configured default options into this directive's options."""
+        own = dict(self.options)
+        if "noindex" in own:
+            own.setdefault("no-index", own.pop("noindex"))
+        effective = apply_default_options(
+            own, get_default_options(app), accepted=self.accepted_options
+        )
+        logger.debug("Effective options for %s: %r", self.arguments[0], effective)
+        return effective
+
+    def _member_options(
+        self, app: Sphinx, effective: Mapping[str, str | None]
+    ) -> MemberOptions:
+        """Convert merged raw option values; raise OptionError for invalid ones."""
+        member_order = self._member_order(app, effective)
+        exclude = effective.get("exclude-members")
+        return MemberOptions(
+            members=_selection_option(effective, "members", self.members_parser),
+            undoc_members="undoc-members" in effective,
+            private_members=_selection_option(effective, "private-members", _names_option),
+            special_members=_selection_option(effective, "special-members", _names_option),
+            exclude_members=frozenset(_names_option(exclude) if exclude else ()),
+            extern_members="extern-members" in effective,
+            member_order=member_order,
+        )
+
+    def _member_order(
+        self, app: Sphinx, effective: Mapping[str, str | None]
+    ) -> MemberOrder:
+        if "member-order" not in effective:
+            order = get_default_member_order(app)
+            logger.debug("Member order for %s: %s (config)", self.arguments[0], order)
+            return order
+        value = (effective["member-order"] or "").strip()
+        if value not in MEMBER_ORDERS:
+            choices = ", ".join(MEMBER_ORDERS)
+            raise OptionError(
+                f"Invalid :member-order: option {value!r}; expected one of: {choices}."
+            )
+        logger.debug("Member order for %s: %s (options)", self.arguments[0], value)
+        return value  # type: ignore[return-value]
 
     def _warn_if_empty(
         self,
@@ -135,6 +252,34 @@ class _ParserBackedDirective(SphinxDirective):
     def run_for_app(self, app: Sphinx) -> list[nodes.Node]:
         subject_name = self.arguments[0].strip()
         location = self.get_location()
+        signature_style = self._signature_style(app, subject_name)
+        if signature_style is None:
+            return []
+        logger.debug(
+            "Requested Cython %s %s at %s", self.subject, subject_name, location
+        )
+        effective = self._effective_options(app)
+        try:
+            member_options = self._member_options(app, effective)
+        except OptionError as error:
+            logger.error(str(error), location=location)
+            return []
+        self.members_requested = member_options.members is not None
+        search_paths = get_source_search_paths(app)
+        result = self._document(subject_name, search_paths, member_options)
+        self._report(result, search_paths, location)
+        if result.sources is None:
+            return []
+
+        generated = self._render(
+            app, result, signature_style, effective, member_options
+        )
+        if self._warn_if_empty(result, generated, location):
+            return []
+        return self._parse(generated, subject_name)
+
+    def _signature_style(self, app: Sphinx, subject_name: str) -> str | None:
+        """Return the directive's signature style; None after reporting bad config."""
         global_style = app.config.cython_signature_style
         if not isinstance(global_style, str) or global_style not in SIGNATURE_STYLES:
             choices = ", ".join(SIGNATURE_STYLES)
@@ -145,28 +290,31 @@ class _ParserBackedDirective(SphinxDirective):
                 choices,
                 location=config_location,
             )
-            return []
+            return None
 
-        signature_style = self.options.get("signature-style", global_style)
+        signature_style: str = self.options.get("signature-style", global_style)
         logger.debug(
             "Using Cython signature style %s for %s (directive override=%s)",
             signature_style,
             subject_name,
             "signature-style" in self.options,
         )
-        logger.debug(
-            "Requested Cython %s %s at %s", self.subject, subject_name, location
-        )
-        search_paths = get_source_search_paths(app)
-        result = self._document(subject_name, search_paths)
+        return signature_style
 
+    def _report(
+        self,
+        result: CythonDocumentation,
+        search_paths: SourceSearchPaths,
+        location: str,
+    ) -> None:
+        """Register source dependencies and report the documentation's problems."""
         self._log_selection(result)
         for source_file in result.source_files:
             logger.debug(
                 "Registering Cython dependency %s for %s; Sphinx will reread %s "
                 "when this source changes",
                 source_file,
-                subject_name,
+                self.arguments[0],
                 self.env.docname,
             )
             self.env.note_dependency(source_file)
@@ -175,12 +323,18 @@ class _ParserBackedDirective(SphinxDirective):
             if issue in search_paths.issues:
                 continue
             self._log_issue(issue, location)
-
         self._log_unmatched_members(result, location)
-        if result.sources is None:
-            return []
 
-        options = CythonEventOptions(self.options)
+    def _render(
+        self,
+        app: Sphinx,
+        result: CythonDocumentation,
+        signature_style: str,
+        effective: Mapping[str, str | None],
+        member_options: MemberOptions,
+    ) -> StringList:
+        """Decide skips through events, then generate the domain directives."""
+        options = _event_options(effective, member_options)
         kept = rendered_entries(
             result.entries, lambda entry: decide_skip(app, entry, options)
         )
@@ -188,16 +342,27 @@ class _ParserBackedDirective(SphinxDirective):
         logger.debug(
             "Cython %s %s emitted object counts: %s",
             self.subject,
-            subject_name,
+            self.arguments[0],
             dict(count_declarations(declarations)),
+        )
+        rendering = _Rendering(
+            app=app,
+            signature_style=signature_style,
+            event_options=options,
+            index_flags=tuple(flag for flag in _INDEX_OPTIONS if flag in effective),
+            content_target=next(
+                (e.declaration.qualified_name for e in kept if e.is_target), None
+            ),
         )
         generated = StringList()
         if self.renders_module_docstring:
             self._module_docstring_rst(app, result, options, generated)
-        self._declaration_rst(app, declarations, signature_style, options, generated)
-        if self._warn_if_empty(result, generated, location):
-            return []
+            self._append_content(generated, indent="")
+        self._declaration_rst(declarations, rendering, generated)
+        return generated
 
+    def _parse(self, generated: StringList, subject_name: str) -> list[nodes.Node]:
+        """Parse the generated reStructuredText into nodes of this page."""
         container = nodes.container()
         document = self.state.document
         container.document = document
@@ -295,63 +460,118 @@ class _ParserBackedDirective(SphinxDirective):
             len(lines),
         )
 
+    def _append_content(self, generated: StringList, *, indent: str) -> None:
+        """Append the directive's own content, located at its page lines."""
+        if not self.content:
+            return
+        source, offset = self.content.info(0)
+        generated.append("", source, offset)
+        for line, (source, offset) in zip(self.content.data, self.content.items):
+            generated.append(f"{indent}{line}" if line.strip() else "", source, offset)
+        generated.append("", source, offset)
+        logger.debug(
+            "Attached %d content lines of %s to %s",
+            len(self.content),
+            self.get_location(),
+            self.arguments[0],
+        )
+
     def _declaration_rst(
         self,
-        app: Sphinx,
         declarations: tuple[Declaration, ...],
-        signature_style: str,
-        options: CythonEventOptions,
+        rendering: _Rendering,
         generated: StringList,
     ) -> None:
         for declaration in declarations:
-            what = event_what(declaration)
-            try:
-                signature = _qualified_signature(declaration)
-            except ValueError as error:
-                logger.error(
-                    "Malformed Cython signature for %s: %s",
-                    declaration.qualified_name,
-                    error,
-                    location=f"{declaration.source_path}:{declaration.line}",
-                )
-                continue
-            signature = process_signature(
-                app, what, declaration.qualified_name, options, signature
-            )
+            if self._declaration_header(declaration, rendering, generated):
+                self._declaration_body(declaration, rendering, generated)
 
-            source = str(declaration.source_path)
-            generated.append(
-                f".. cython:{_KIND_DIRECTIVES[declaration.kind]}:: {signature}",
-                source,
-                declaration.line - 1,
+    def _declaration_header(
+        self,
+        declaration: Declaration,
+        rendering: _Rendering,
+        generated: StringList,
+    ) -> bool:
+        """Append the domain directive and its options; False for a bad signature."""
+        try:
+            signature = _qualified_signature(declaration)
+        except ValueError as error:
+            logger.error(
+                "Malformed Cython signature for %s: %s",
+                declaration.qualified_name,
+                error,
+                location=f"{declaration.source_path}:{declaration.line}",
             )
-            if signature_style == "short":
-                display_name = _short_display_name(declaration)
-                generated.append(
-                    f"   :display-name: {display_name}",
-                    source,
-                    declaration.line,
-                )
-                logger.debug(
-                    "Using display name %s for Cython target %s",
-                    display_name,
-                    declaration.qualified_name,
-                )
-            original = _docstring_lines(declaration.docstring)
-            lines = process_docstring(
-                app, what, declaration.qualified_name, options, list(original)
+            return False
+        signature = process_signature(
+            rendering.app,
+            event_what(declaration),
+            declaration.qualified_name,
+            rendering.event_options,
+            signature,
+        )
+
+        source = str(declaration.source_path)
+        generated.append(
+            f".. cython:{_KIND_DIRECTIVES[declaration.kind]}:: {signature}",
+            source,
+            declaration.line - 1,
+        )
+        if rendering.signature_style == "short":
+            display_name = _short_display_name(declaration)
+            generated.append(f"   :display-name: {display_name}", source, declaration.line)
+            logger.debug(
+                "Using display name %s for Cython target %s",
+                display_name,
+                declaration.qualified_name,
             )
-            if lines:
-                generated.append("", source, declaration.line)
-                _append_docstring(
-                    generated,
-                    lines,
-                    source,
-                    declaration.line,
-                    len(original),
-                    indent="   ",
-                )
+        for flag in rendering.index_flags:
+            generated.append(f"   :{flag}:", source, declaration.line)
+        return True
+
+    def _declaration_body(
+        self,
+        declaration: Declaration,
+        rendering: _Rendering,
+        generated: StringList,
+    ) -> None:
+        """Append the processed docstring and, for the target, the directive content."""
+        source = str(declaration.source_path)
+        original = _docstring_lines(declaration.docstring)
+        lines = process_docstring(
+            rendering.app,
+            event_what(declaration),
+            declaration.qualified_name,
+            rendering.event_options,
+            list(original),
+        )
+        if lines:
             generated.append("", source, declaration.line)
+            _append_docstring(
+                generated, lines, source, declaration.line, len(original), indent="   "
+            )
+        if declaration.qualified_name == rendering.content_target:
+            self._append_content(generated, indent="   ")
+        generated.append("", source, declaration.line)
+
+
+def _event_options(
+    effective: Mapping[str, str | None], member_options: MemberOptions
+) -> CythonEventOptions:
+    """Options as autodoc passes them to handlers: converted values, flags True."""
+    values: dict[str, object] = {
+        name: True if value is None else value for name, value in effective.items()
+    }
+    values.update(
+        {
+            "members": member_options.members,
+            "private-members": member_options.private_members,
+            "special-members": member_options.special_members,
+            "exclude-members": set(member_options.exclude_members),
+            "member-order": member_options.member_order,
+        }
+    )
+    return CythonEventOptions(values)
 
 
 def _docstring_lines(docstring: str | None) -> list[str]:
@@ -455,9 +675,7 @@ class AutoCython(_ParserBackedDirective):
     renders_module_docstring = True
 
     option_spec: ClassVar[OptionSpec] = {
-        "members": _members_option,
-        "private-members": directives.flag,
-        "extern-members": directives.flag,
+        **_defaultable_option_spec(DEFAULTABLE_OPTIONS),
         "signature-style": _signature_style_option,
     }
 
@@ -467,45 +685,19 @@ class AutoCython(_ParserBackedDirective):
         rendered: StringList,
         location: str,
     ) -> bool:
-        if not rendered and "members" not in self.options:
+        if not rendered and not self.members_requested:
             # Nothing but the module docstring was requested, as with automodule.
             logger.debug("Nothing to render for %s without :members:", result.module_name)
             return True
         return super()._warn_if_empty(result, rendered, location)
 
     def _document(
-        self, subject_name: str, search_paths: SourceSearchPaths
+        self,
+        subject_name: str,
+        search_paths: SourceSearchPaths,
+        options: MemberOptions,
     ) -> CythonDocumentation:
-        members = self.options.get("members")
-        return document_cython_module(
-            subject_name,
-            search_paths,
-            options=_legacy_member_options(
-                ALL if members is None else members, self.options
-            ),
-        )
-
-
-def _legacy_member_options(
-    members: tuple[str, ...] | None, options: dict[str, object]
-) -> MemberOptions:
-    """Reproduce the pre-autodoc member behaviour (replaced by Task 15 of plan 0003).
-
-    Undocumented members are shown, source order is kept, and the private flag
-    shows both private and special (dunder) names.
-    """
-    selection: MemberSelection = members
-    if members is not None and (not members or "*" in members):
-        selection = ALL
-    hidden: MemberSelection = ALL if "private-members" in options else None
-    return MemberOptions(
-        members=selection,
-        undoc_members=True,
-        private_members=hidden,
-        special_members=hidden,
-        extern_members="extern-members" in options,
-        member_order="bysource",
-    )
+        return document_cython_module(subject_name, search_paths, options=options)
 
 
 # Issues that already explain why a single-object directive renders nothing.
@@ -518,13 +710,18 @@ class _AutoCythonObject(_ParserBackedDirective):
     """Render one Cython class, method, or function through the Cython domain."""
 
     object_kind: ClassVar[ObjectKind]
+    accepted_options: ClassVar[frozenset[str]] = _OBJECT_OPTIONS
     option_spec: ClassVar[OptionSpec] = {
+        **_defaultable_option_spec(_INDEX_OPTIONS),
         "module": _module_option,
         "signature-style": _signature_style_option,
     }
 
     def _document(
-        self, subject_name: str, search_paths: SourceSearchPaths
+        self,
+        subject_name: str,
+        search_paths: SourceSearchPaths,
+        options: MemberOptions,
     ) -> CythonDocumentation:
         logger.debug(
             "Documenting Cython %s %s (module option: %s)",
@@ -537,7 +734,7 @@ class _AutoCythonObject(_ParserBackedDirective):
             search_paths,
             object_kind=self.object_kind,
             module_name=self.options.get("module"),
-            options=_legacy_member_options(self.options.get("members"), self.options),
+            options=options,
         )
         logger.debug(
             "Resolved Cython %s %s to module %s",
@@ -566,11 +763,11 @@ class AutoCythonClass(_AutoCythonObject):
 
     subject = "class"
     object_kind = "class"
+    accepted_options = frozenset(DEFAULTABLE_OPTIONS)
+    members_parser = staticmethod(_class_members_option)
     option_spec: ClassVar[OptionSpec] = {
         **_AutoCythonObject.option_spec,
-        "members": _class_members_option,
-        "private-members": directives.flag,
-        "extern-members": directives.flag,
+        **_defaultable_option_spec(DEFAULTABLE_OPTIONS),
     }
 
 

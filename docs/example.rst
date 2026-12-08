@@ -34,20 +34,29 @@ The docs configuration points the extension at the example directory:
 The Directive
 -------------
 
-The next section is produced by one directive with no options:
+The next section is produced by one directive:
 
 .. code-block:: rst
 
    .. autocython:: geometry
+      :members:
+      :undoc-members:
+      :member-order: bysource
 
 Rendered Output
 ---------------
 
 .. autocython:: geometry
+   :members:
+   :undoc-members:
+   :member-order: bysource
 
-``_clamp`` is missing from the output because underscore-prefixed names are private by
-default. The ``.pxd`` supplies the Cython declarations, the ``.pyx`` supplies their
-docstrings, and ``centroid`` and ``Polygon`` come from the ``.pyx`` alone.
+The options work as in autodoc's ``automodule``. Without ``:members:`` only the module
+docstring would be rendered. ``:undoc-members:`` adds the ``x`` and ``y`` fields, which
+have no docstring, and ``:member-order: bysource`` keeps the source order instead of the
+alphabetical default. ``_clamp`` is missing from the output because underscore-prefixed
+names are private by default. The ``.pxd`` supplies the Cython declarations, the ``.pyx``
+supplies their docstrings, and ``centroid`` and ``Polygon`` come from the ``.pyx`` alone.
 
 Cross-References
 ----------------
