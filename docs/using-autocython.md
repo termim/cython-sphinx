@@ -66,8 +66,8 @@ decisions.
 
 ## Member Order
 
-Members are sorted at each level: module members first, then each class's members
-directly after the class.
+Members are sorted at each level: the module's members, and inside each class, that
+class's members.
 
 | `:member-order:` | Order                                                                 |
 | ---------------- | --------------------------------------------------------------------- |
@@ -78,6 +78,109 @@ directly after the class.
 Without `:member-order:`, the order is `autodoc_member_order` when autodoc is loaded and
 `cython_inherit_autodoc_defaults` is `True`, otherwise `alphabetical`; see
 [Configuration](configuration.md).
+
+## Classes and Inheritance
+
+The members of a class are rendered inside the class, after the class docstring and the
+directive content, as autodoc does. Their targets keep their fully qualified names. A
+method documented on its own with `cython:automethod` stays at the top level.
+
+### Bases
+
+`:show-inheritance:` starts each rendered class with a `Bases:` line:
+
+| Base                                                     | Shown as                                    |
+| -------------------------------------------------------- | ------------------------------------------- |
+| Extension type or Python class found on the source paths | `:cython:type:` or `:cython:class:` link    |
+| Any other base, such as `Exception`                      | `:py:class:` reference, by its written name |
+| No base in the class statement                           | `object`                                    |
+
+The list goes through the `cython-process-bases` event before it is rendered; see
+[Events and Extensions](events.md).
+
+A base is found in the same module, or in the module it was cimported from. That module
+is looked up in the source roots, then in the include directories, and parsed for its
+docstrings and `def` methods; its sources become dependencies of the page.
+
+### Inherited Members
+
+`:inherited-members:` also renders the members a class inherits from its Cython bases,
+under the class (`package.shapes.Circle.area`), with the base's signature, docstring,
+and source location. A member defined in the class itself overrides a base member of
+the same name. The value follows autodoc:
+
+| Value                   | Inherited members left out                             |
+| ----------------------- | ------------------------------------------------------ |
+| No value                | Those of `object`                                      |
+| `None`                  | None                                                   |
+| Comma-separated classes | Those of the named classes, by short or qualified name |
+
+A member is left out when a named class comes at or before the class that defines the
+member in the method resolution order. The order is Python's C3 order over the bases
+that were found; other bases have no bases of their own in it. With
+`:member-order: bysource`, a class's own members come first, then inherited members in
+base order.
+
+The members of a base that is not a Cython class on the source paths cannot be read.
+With `:inherited-members:`, such a base produces one warning per class, naming every
+base concerned, unless the option's value excludes it. `object` never warns, and
+without `:inherited-members:` such bases are skipped silently.
+
+### Docstring Inheritance
+
+A class or member with no docstring, or a blank one, takes the docstring of the same
+member in the first base class, in method resolution order, that documents it. A class
+takes the first documented base's class docstring. Set `cython_inherit_docstrings =
+False` to turn this off; see [Configuration](configuration.md). Markup problems in an
+inherited docstring are reported at its line in the base's source.
+
+### Class Signature
+
+The class signature shows the constructor's parameters, without `self` or `cls`:
+`cdef class package.shapes.Box(width, height=1)`.
+
+| Class kind     | Constructor, first found     |
+| -------------- | ---------------------------- |
+| Python class   | `__new__`, then `__init__`   |
+| Extension type | `__init__`, then `__cinit__` |
+
+Cython does not allow `__new__` in a `cdef class`, and extension types often take their
+arguments in `__cinit__`. A constructor inherited from a base counts. A class without a
+constructor shows no parameter list. With `cython_class_signature = "separated"`, the
+class signature has no parameters, and `__init__`, `__new__`, and `__cinit__` are added
+to `:special-members:`, so a documented constructor is rendered as a member.
+
+### Class Docstring
+
+`cython:autoclass` takes `:class-doc-from:`; other classes use `cython_class_content`:
+
+| Value   | Docstring                                                    |
+| ------- | ------------------------------------------------------------ |
+| `class` | The class docstring (the default)                            |
+| `init`  | The `__init__` docstring, else `__new__`, else `__cinit__`   |
+| `both`  | The class docstring, a blank line, then the `init` docstring |
+
+`__cinit__` is used only for extension types. `autocython` does not accept
+`:class-doc-from:`, as autodoc's `automodule` does not.
+
+### Docstring Signatures
+
+Leading docstring lines that look like a signature of the function or method itself,
+such as the ones Cython's `embedsignature` directive writes, replace the declared
+signature and are removed from the docstring. Several such lines give several
+signatures, as for overloads:
+
+```cython
+cpdef double area(self):
+    """area(self) -> double
+
+    Return the area."""
+```
+
+The rendered signature keeps the declaration's keyword and qualified name:
+`cpdef package.shapes.Shape.area(self) -> double`. Its target does not change. A line
+naming another object, or without parentheses, is left in the docstring. Set
+`cython_docstring_signature = False` to keep docstrings as written.
 
 ## Default Options
 
@@ -186,8 +289,9 @@ module explicitly with `:module:`; the argument may then be relative to it:
 
 `cython:autoclass` renders only the class unless `:members:` is given, like autodoc's
 `autoclass`. With `:members:` it adds the class's direct members, chosen by the Member
-Selection rules above; it accepts the same member options and
-defaults as `autocython`. The named target itself is always rendered, even when it is
+Selection rules above, and with `:inherited-members:` also its inherited members. It
+accepts the same member options and defaults as `autocython`, plus `:class-doc-from:`;
+see Classes and Inheritance. The named target itself is always rendered, even when it is
 private, undocumented, or `extern`.
 
 All three accept `:signature-style:`, `:no-index:`, `:no-index-entry:`, and directive

@@ -24,9 +24,9 @@ src/
 └── cython_sphinx_plugin/
     ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
     ├── cython_core/   # Cython compiler adapter (parser.py) and frozen records (model.py); no Sphinx imports
-    ├── services/      # Source resolution, member selection, default options; no Sphinx imports
-    └── sphinx/        # setup(), config values, events, autocython directives, cython domain
-tests/                 # Parser, resolver, member filtering, option defaults, events, directive options, Sphinx integration, package-build, publish-workflow tests
+    ├── services/      # Source resolution, member selection, inheritance, class content, default options; no Sphinx imports
+    └── sphinx/        # setup(), config values, events, autocython directives, rendering, cython domain
+tests/                 # Parser, resolver, member filtering, inheritance, class content, option defaults, events, directive options, class structure, Sphinx integration, package-build, publish-workflow tests
 docs/                  # MyST user guides, example.rst + example/ live autocython sample (docs/_build/ is generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
@@ -46,9 +46,12 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | `src/cython_sphinx_plugin/sphinx/setup.py`                          | Sphinx `setup()`: registers config, domain, directives                        |
 | `src/cython_sphinx_plugin/sphinx/config.py`                         | `cython_*` config values and search-path resolution                           |
 | `src/cython_sphinx_plugin/sphinx/directives.py`                     | `autocython` directive                                                        |
+| `src/cython_sphinx_plugin/sphinx/rendering.py`                      | Generate nested domain directives: signatures, Bases line, docstrings         |
 | `src/cython_sphinx_plugin/sphinx/domains.py`                        | `cython` domain: object descriptions, xrefs, parallel merge                   |
 | `src/cython_sphinx_plugin/sphinx/events.py`                         | `cython-*` events and the `autodoc-*` bridge                                  |
 | `src/cython_sphinx_plugin/services/cython_documentation_service.py` | Resolve, parse, select, and order one module's members                        |
+| `src/cython_sphinx_plugin/services/inheritance.py`                  | Resolve bases, linearize, inherit members and docstrings                      |
+| `src/cython_sphinx_plugin/services/class_content.py`                | Class signature, class docstring, and docstring signatures                    |
 | `src/cython_sphinx_plugin/services/option_defaults.py`              | Resolve and merge autodoc-style default options                               |
 | `src/cython_sphinx_plugin/services/source_resolver.py`              | Cython module source lookup                                                   |
 | `src/cython_sphinx_plugin/cython_core/parser.py`                    | Cython compiler adapter                                                       |

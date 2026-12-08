@@ -42,6 +42,9 @@ extension documents that declaration without importing `demo`.
   cross-reference targets.
 - Selects and orders members with autodoc's options and defaults (`:members:`,
   `:undoc-members:`, `:private-members:`, `autodoc_default_options`, ...).
+- Nests members inside their class and follows autodoc for classes: `:show-inheritance:`,
+  `:inherited-members:`, constructor signatures, `class-doc-from`, inherited docstrings,
+  and signatures read from docstrings.
 - Emits autodoc-compatible events, so napoleon and other autodoc handlers apply to
   Cython docstrings.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.

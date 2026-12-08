@@ -15,23 +15,28 @@ one place. Each row links to the page that explains it.
 The argument is the module's dotted name. Directive content is parsed as
 reStructuredText and rendered after the module docstring.
 
-| Option            | Value                                      | Default                                     | Effect                                                                                                   | Details                                 |
-| ----------------- | ------------------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `members`         | Comma-separated names, `*`, or empty       | Module docstring only                       | Render the documented public members; names select only those, and a selected class includes its members | [Using autocython](using-autocython.md) |
-| `undoc-members`   | Flag                                       | Off                                         | Also render members without a docstring                                                                  | [Using autocython](using-autocython.md) |
-| `private-members` | Flag, or comma-separated names             | Off                                         | Render documented `_private` members: all, or only the named ones                                        | [Using autocython](using-autocython.md) |
-| `special-members` | Flag, or comma-separated names             | Off                                         | Render documented `__special__` members: all, or only the named ones                                     | [Using autocython](using-autocython.md) |
-| `exclude-members` | Comma-separated names                      | None                                        | Never render these members                                                                               | [Using autocython](using-autocython.md) |
-| `member-order`    | `alphabetical`, `bysource`, or `groupwise` | `autodoc_member_order`, else `alphabetical` | Order of the members at each level                                                                       | [Using autocython](using-autocython.md) |
-| `extern-members`  | Flag                                       | Off                                         | Include declarations marked `extern`                                                                     | [Using autocython](using-autocython.md) |
-| `no-index`        | Flag                                       | Off                                         | Render without cross-reference targets or index entries                                                  | [Using autocython](using-autocython.md) |
-| `no-index-entry`  | Flag                                       | Off                                         | Render without index entries                                                                             | [Using autocython](using-autocython.md) |
-| `noindex`         | Flag                                       | Off                                         | Alias of `no-index`                                                                                      | [Using autocython](using-autocython.md) |
-| `no-<option>`     | Flag                                       | Off                                         | Cancel the default of the named option                                                                   | [Using autocython](using-autocython.md) |
-| `signature-style` | `qualified` or `short`                     | `cython_signature_style`                    | Display style for this directive's signatures                                                            | [Using autocython](using-autocython.md) |
+| Option              | Value                                        | Default                                     | Effect                                                                                                       | Details                                 |
+| ------------------- | -------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| `members`           | Comma-separated names, `*`, or empty         | Module docstring only                       | Render the documented public members; names select only those, and a selected class includes its members     | [Using autocython](using-autocython.md) |
+| `undoc-members`     | Flag                                         | Off                                         | Also render members without a docstring                                                                      | [Using autocython](using-autocython.md) |
+| `private-members`   | Flag, or comma-separated names               | Off                                         | Render documented `_private` members: all, or only the named ones                                            | [Using autocython](using-autocython.md) |
+| `special-members`   | Flag, or comma-separated names               | Off                                         | Render documented `__special__` members: all, or only the named ones                                         | [Using autocython](using-autocython.md) |
+| `exclude-members`   | Comma-separated names                        | None                                        | Never render these members                                                                                   | [Using autocython](using-autocython.md) |
+| `member-order`      | `alphabetical`, `bysource`, or `groupwise`   | `autodoc_member_order`, else `alphabetical` | Order of the members at each level                                                                           | [Using autocython](using-autocython.md) |
+| `extern-members`    | Flag                                         | Off                                         | Include declarations marked `extern`                                                                         | [Using autocython](using-autocython.md) |
+| `show-inheritance`  | Flag                                         | Off                                         | Start each rendered class with a `Bases:` line                                                               | [Using autocython](using-autocython.md) |
+| `inherited-members` | Flag, comma-separated class names, or `None` | Off                                         | Also render the members each class inherits from its Cython bases; the members of named classes are left out | [Using autocython](using-autocython.md) |
+| `no-index`          | Flag                                         | Off                                         | Render without cross-reference targets or index entries                                                      | [Using autocython](using-autocython.md) |
+| `no-index-entry`    | Flag                                         | Off                                         | Render without index entries                                                                                 | [Using autocython](using-autocython.md) |
+| `noindex`           | Flag                                         | Off                                         | Alias of `no-index`                                                                                          | [Using autocython](using-autocython.md) |
+| `no-<option>`       | Flag                                         | Off                                         | Cancel the default of the named option                                                                       | [Using autocython](using-autocython.md) |
+| `signature-style`   | `qualified` or `short`                       | `cython_signature_style`                    | Display style for this directive's signatures                                                                | [Using autocython](using-autocython.md) |
 
 The `no-<option>` flags are `no-members`, `no-undoc-members`, `no-private-members`,
-`no-special-members`, `no-exclude-members`, `no-member-order`, and `no-extern-members`.
+`no-special-members`, `no-exclude-members`, `no-member-order`, `no-extern-members`,
+`no-show-inheritance`, and `no-inherited-members`. `autocython` does not accept
+`class-doc-from`, as autodoc's `automodule` does not; classes it renders use
+`cython_class_content`.
 
 ## Single-Object Directives
 
@@ -46,27 +51,30 @@ belong to the `cython` domain, so they do not clash with autodoc's `autoclass`,
 `automethod`, and `autofunction`. Directive content is parsed as reStructuredText and
 rendered inside the documented object.
 
-| Directive             | Argument                       | Renders                                            | Details                                 |
-| --------------------- | ------------------------------ | -------------------------------------------------- | --------------------------------------- |
-| `cython:autoclass`    | Extension type or Python class | The class; with `members`, also its direct members | [Using autocython](using-autocython.md) |
-| `cython:automethod`   | Method of a class              | One method (`cython:function` target)              | [Using autocython](using-autocython.md) |
-| `cython:autofunction` | Module-level function          | One function (`cython:function` target)            | [Using autocython](using-autocython.md) |
+| Directive             | Argument                       | Renders                                                       | Details                                 |
+| --------------------- | ------------------------------ | ------------------------------------------------------------- | --------------------------------------- |
+| `cython:autoclass`    | Extension type or Python class | The class; with `members`, also its members, nested inside it | [Using autocython](using-autocython.md) |
+| `cython:automethod`   | Method of a class              | One method (`cython:function` target)                         | [Using autocython](using-autocython.md) |
+| `cython:autofunction` | Module-level function          | One function (`cython:function` target)                       | [Using autocython](using-autocython.md) |
 
-| Option            | Directives         | Value                                | Default                      | Effect                                                                       |
-| ----------------- | ------------------ | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------- |
-| `module`          | All three          | Dotted module name                   | Longest prefix that resolves | Names the module; the argument may then be relative to it                    |
-| `signature-style` | All three          | `qualified` or `short`               | `cython_signature_style`     | Display style for this directive's signatures                                |
-| `no-index`        | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
-| `no-index-entry`  | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
-| `noindex`         | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
-| `members`         | `cython:autoclass` | Comma-separated names, `*`, or empty | Class only                   | Empty or `*` adds the documented public direct members; names add only those |
-| `undoc-members`   | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `private-members` | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `special-members` | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `exclude-members` | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `member-order`    | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `extern-members`  | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
-| `no-<option>`     | `cython:autoclass` | Flag                                 | Off                          | Cancel the default of the named option                                       |
+| Option              | Directives         | Value                                | Default                      | Effect                                                                       |
+| ------------------- | ------------------ | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------- |
+| `module`            | All three          | Dotted module name                   | Longest prefix that resolves | Names the module; the argument may then be relative to it                    |
+| `signature-style`   | All three          | `qualified` or `short`               | `cython_signature_style`     | Display style for this directive's signatures                                |
+| `no-index`          | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
+| `no-index-entry`    | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
+| `noindex`           | All three          | Flag                                 | Off                          | As for `autocython`                                                          |
+| `members`           | `cython:autoclass` | Comma-separated names, `*`, or empty | Class only                   | Empty or `*` adds the documented public direct members; names add only those |
+| `undoc-members`     | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `private-members`   | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `special-members`   | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `exclude-members`   | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `member-order`      | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `extern-members`    | `cython:autoclass` | As for `autocython`                  | As for `autocython`          | As for `autocython`, applied to the direct members                           |
+| `show-inheritance`  | `cython:autoclass` | Flag                                 | Off                          | As for `autocython`                                                          |
+| `inherited-members` | `cython:autoclass` | As for `autocython`                  | Off                          | As for `autocython`, for the documented class                                |
+| `class-doc-from`    | `cython:autoclass` | `class`, `init`, or `both`           | `cython_class_content`       | Take the class docstring from the class, from `__init__`, or from both       |
+| `no-<option>`       | `cython:autoclass` | Flag                                 | Off                          | Cancel the default of the named option; also `no-class-doc-from`             |
 
 The named target is always rendered, even when it is private or `extern`; the visibility
 options filter only the members of `cython:autoclass`. A missing target or a target of the
@@ -88,6 +96,13 @@ All four directives accept the `display-name` option, which sets the visible lab
 the target keeps the fully qualified name, plus Sphinx's standard object description
 options such as `no-index`, `no-index-entry`, `no-contents-entry`, and `no-typesetting`.
 
+The generated directives also set the internal `target-signature` option to the
+declaration's own signature. The target's key and anchor come from it, so they do not
+change when the displayed signature does (constructor parameters, signatures read from a
+docstring). A `class` or `type` signature may end in a parameter list, which is ignored
+for the anchor. When a directive has several signature lines, only the first registers
+the target.
+
 ## `cython` Domain Roles
 
 | Role           | Resolves to               | Example                                        | Details                                 |
@@ -107,24 +122,28 @@ warnings; see [Diagnostics](diagnostics.md).
 | `cython-skip-member`       | `app, what, name, obj, skip, options`      | `True`, `False`, or `None`     | [Events and Extensions](events.md) |
 | `cython-process-docstring` | `app, what, name, obj, options, lines`     | Nothing; edit `lines` in place | [Events and Extensions](events.md) |
 | `cython-process-signature` | `app, what, name, obj, options, signature` | A signature string, or `None`  | [Events and Extensions](events.md) |
-| `cython-process-bases`     | Registered; not emitted yet                | —                              | [Events and Extensions](events.md) |
+| `cython-process-bases`     | `app, name, obj, options, bases`           | Nothing; edit `bases` in place | [Events and Extensions](events.md) |
 
 `obj` is always `None`. With `cython_autodoc_events = True`, `autodoc-skip-member` and
 `autodoc-process-docstring` are emitted after their `cython-*` counterparts.
 
 ## Configuration Values
 
-Set these in `conf.py`. All three use the `env` rebuild scope: changing one rebuilds every
-page.
+Set these in `conf.py`. All of them use the `env` rebuild scope: changing one rebuilds
+every page.
 
-| Name                              | Type                   | Default                                         | Accepted values                                                                                             | Details                           |
-| --------------------------------- | ---------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `cython_source_roots`             | List or tuple of paths | Empty (the Sphinx source directory is searched) | Existing directories; relative paths start at the configuration directory                                   | [Configuration](configuration.md) |
-| `cython_include_dirs`             | List or tuple of paths | Empty                                           | Existing directories used to resolve `cimport`                                                              | [Configuration](configuration.md) |
-| `cython_signature_style`          | String                 | `qualified`                                     | `qualified` or `short`                                                                                      | [Configuration](configuration.md) |
-| `cython_autodoc_events`           | Boolean                | `True`                                          | `True` also emits `autodoc-process-docstring` and `autodoc-skip-member`                                     | [Configuration](configuration.md) |
-| `cython_default_options`          | Dictionary             | Empty                                           | Option names of the `autocython` table mapped to `True`, a string, or `None` (removes an inherited default) | [Configuration](configuration.md) |
-| `cython_inherit_autodoc_defaults` | Boolean                | `True`                                          | `True` starts from `autodoc_default_options` and `autodoc_member_order`                                     | [Configuration](configuration.md) |
+| Name                              | Type                   | Default                                            | Accepted values                                                                                             | Details                           |
+| --------------------------------- | ---------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `cython_source_roots`             | List or tuple of paths | Empty (the Sphinx source directory is searched)    | Existing directories; relative paths start at the configuration directory                                   | [Configuration](configuration.md) |
+| `cython_include_dirs`             | List or tuple of paths | Empty                                              | Existing directories used to resolve `cimport`                                                              | [Configuration](configuration.md) |
+| `cython_signature_style`          | String                 | `qualified`                                        | `qualified` or `short`                                                                                      | [Configuration](configuration.md) |
+| `cython_autodoc_events`           | Boolean                | `True`                                             | `True` also emits `autodoc-process-docstring` and `autodoc-skip-member`                                     | [Configuration](configuration.md) |
+| `cython_default_options`          | Dictionary             | Empty                                              | Option names of the `autocython` table mapped to `True`, a string, or `None` (removes an inherited default) | [Configuration](configuration.md) |
+| `cython_inherit_autodoc_defaults` | Boolean                | `True`                                             | `True` starts from `autodoc_default_options`, `autodoc_member_order`, and the autodoc class settings below  | [Configuration](configuration.md) |
+| `cython_class_signature`          | String or `None`       | `None`: `autodoc_class_signature`, else `mixed`    | `mixed` (constructor parameters after the class name) or `separated` (the constructor as a member)          | [Configuration](configuration.md) |
+| `cython_class_content`            | String or `None`       | `None`: `autoclass_content`, else `class`          | `class`, `init`, or `both`                                                                                  | [Configuration](configuration.md) |
+| `cython_inherit_docstrings`       | Boolean or `None`      | `None`: `autodoc_inherit_docstrings`, else `True`  | `True` takes a blank docstring from the resolved base classes                                               | [Configuration](configuration.md) |
+| `cython_docstring_signature`      | Boolean or `None`      | `None`: `autodoc_docstring_signature`, else `True` | `True` reads signatures from the first lines of function and method docstrings                              | [Configuration](configuration.md) |
 
 ## See Also
 

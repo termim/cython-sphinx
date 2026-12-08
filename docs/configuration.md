@@ -1,18 +1,23 @@
-[← Previous Page](getting-started.md) · [Back to README](../README.md) · [Next Page →](using-autocython.md)
+[← Previous Page](getting-started.md) · [Back to README](../README.md) ·
+[Next Page →](using-autocython.md)
 
 # Configuration
 
 Configure these values in Sphinx's `conf.py`. The path settings accept a list or tuple of
 existing directory paths; relative paths are resolved from the configuration directory.
 
-| Setting                           | Default                 | Purpose                                               |
-| --------------------------------- | ----------------------- | ----------------------------------------------------- |
-| `cython_source_roots`             | Sphinx source directory | Find modules named by `autocython`                    |
-| `cython_include_dirs`             | Empty                   | Resolve Cython `cimport` dependencies                 |
-| `cython_signature_style`          | `qualified`             | Display qualified or shortened declaration names      |
-| `cython_default_options`          | Empty                   | Default directive options                             |
-| `cython_inherit_autodoc_defaults` | `True`                  | Start from `autodoc_default_options`                  |
-| `cython_autodoc_events`           | `True`                  | Also emit `autodoc-process-docstring` and skip events |
+| Setting                           | Default                                | Purpose                                                     |
+| --------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
+| `cython_source_roots`             | Sphinx source directory                | Find modules named by `autocython`                          |
+| `cython_include_dirs`             | Empty                                  | Resolve Cython `cimport` dependencies                       |
+| `cython_signature_style`          | `qualified`                            | Display qualified or shortened declaration names            |
+| `cython_default_options`          | Empty                                  | Default directive options                                   |
+| `cython_inherit_autodoc_defaults` | `True`                                 | Start from `autodoc_default_options`                        |
+| `cython_autodoc_events`           | `True`                                 | Also emit `autodoc-process-docstring` and skip events       |
+| `cython_class_signature`          | `None` (autodoc's value, else `mixed`) | Constructor parameters after the class name, or as a member |
+| `cython_class_content`            | `None` (autodoc's value, else `class`) | Class docstring from the class, `__init__`, or both         |
+| `cython_inherit_docstrings`       | `None` (autodoc's value, else `True`)  | Take blank docstrings from base classes                     |
+| `cython_docstring_signature`      | `None` (autodoc's value, else `True`)  | Read signatures from the first docstring lines              |
 
 If `cython_source_roots` is omitted or empty, the Sphinx source directory is
 searched. Invalid paths are reported as configuration errors rather than being
@@ -93,9 +98,11 @@ default member order, because `None` removed the inherited `member-order`.
 | A string | The option's value                                       | The option's value                     |
 
 The supported keys are `members`, `undoc-members`, `private-members`, `special-members`,
-`exclude-members`, `member-order`, `no-index`, `no-index-entry`, and the Cython-only
-`extern-members`. A default applies only to directives that accept the option:
-`cython:automethod` and `cython:autofunction` take only `no-index` and `no-index-entry`.
+`exclude-members`, `member-order`, `no-index`, `no-index-entry`, `show-inheritance`,
+`inherited-members`, `class-doc-from`, and the Cython-only `extern-members`. A default
+applies only to directives that accept the option: `cython:automethod` and
+`cython:autofunction` take only `no-index` and `no-index-entry`, and `autocython` does
+not take `class-doc-from`.
 An unknown key or a value that is not `True`, `None`, or a string in
 `cython_default_options` produces one warning at `conf.py` and is ignored.
 
@@ -112,6 +119,27 @@ documents only the named members.
 Without a `member-order` key in either layer, the order is `autodoc_member_order` when
 autodoc is loaded and `cython_inherit_autodoc_defaults` is `True`; otherwise it is
 `alphabetical`.
+
+## Class Structure
+
+Four settings control how classes are rendered. Each defaults to `None`, which means the
+matching autodoc setting when autodoc is loaded and `cython_inherit_autodoc_defaults` is
+`True`, and otherwise autodoc's default:
+
+| Setting                      | autodoc setting               | Values                        | Default |
+| ---------------------------- | ----------------------------- | ----------------------------- | ------- |
+| `cython_class_signature`     | `autodoc_class_signature`     | `"mixed"` or `"separated"`    | `mixed` |
+| `cython_class_content`       | `autoclass_content`           | `"class"`, `"init"`, `"both"` | `class` |
+| `cython_inherit_docstrings`  | `autodoc_inherit_docstrings`  | `True` or `False`             | `True`  |
+| `cython_docstring_signature` | `autodoc_docstring_signature` | `True` or `False`             | `True`  |
+
+```python
+autodoc_class_signature = "separated"  # used by autodoc and, through None, by Cython
+cython_docstring_signature = False     # Cython only
+```
+
+Any other value produces one warning at `conf.py`, and the autodoc value or the default
+is used instead. [Using autocython](using-autocython.md) describes what each setting does.
 
 ## Events
 

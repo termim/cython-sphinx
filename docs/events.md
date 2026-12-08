@@ -3,10 +3,10 @@
 
 # Events and Extensions
 
-The directives emit Sphinx events that let an extension edit docstrings and signatures and
-decide which members are rendered. The events take the same arguments as autodoc's
-events, so handlers written for autodoc, such as `sphinx.ext.napoleon`, also work for
-Cython declarations.
+The directives emit Sphinx events that let an extension edit docstrings, signatures, and
+class bases and decide which members are rendered. The events take the same arguments as
+autodoc's events, so handlers written for autodoc, such as `sphinx.ext.napoleon`, also
+work for Cython declarations.
 
 ## Events
 
@@ -15,7 +15,7 @@ Cython declarations.
 | `cython-skip-member`       | `app, what, name, obj, skip, options`      | `True` skip, `False` keep, `None` | Each member candidate                         |
 | `cython-process-docstring` | `app, what, name, obj, options, lines`     | Nothing; edit `lines` in place    | The module docstring and each rendered object |
 | `cython-process-signature` | `app, what, name, obj, options, signature` | A new signature string, or `None` | Each rendered object                          |
-| `cython-process-bases`     | Registered for handlers; not emitted yet   | —                                 | Reserved for class bases (`show-inheritance`) |
+| `cython-process-bases`     | `app, name, obj, options, bases`           | Nothing; edit `bases` in place    | Each class rendered with `show-inheritance`   |
 
 Connect handlers in `conf.py` or in an extension:
 
@@ -48,7 +48,14 @@ def setup(app):
 - `lines` is the docstring split into lines, with its indentation removed as autodoc
   does.
 - `signature` is the full Cython signature written to the page, such as
-  `cpdef double package.geometry.distance(Point a, Point b) except *`.
+  `cpdef double package.geometry.distance(Point a, Point b) except *`. A class signature
+  includes the constructor parameters; a signature read from the docstring is passed as
+  rendered, once per signature line.
+- `bases` is a list of strings: the qualified name of each base found as a Cython
+  class, the written name of any other base, or `["object"]` for a class without bases.
+  Each entry is rendered as a Cython link when it names a base that was found, as is
+  when it contains reStructuredText (a backquote), and otherwise as a `:py:class:`
+  reference.
 
 | Declaration                    | `what`      |
 | ------------------------------ | ----------- |
@@ -74,6 +81,18 @@ receive the same `lines` list.
 `cython-process-signature` has no autodoc counterpart, because autodoc's signature event
 receives arguments and a return annotation, not a Cython signature. Its first string
 result replaces the signature.
+
+All `cython-process-bases` handlers run, each editing the same list. autodoc's
+`autodoc-process-bases` is not emitted, because its handlers expect class objects.
+
+```python
+def hide_mixins(app, name, obj, options, bases):
+    bases[:] = [base for base in bases if not base.endswith("Mixin")]
+
+
+def setup(app):
+    app.connect("cython-process-bases", hide_mixins)
+```
 
 Handlers can connect to the `autodoc-*` events only when `sphinx.ext.autodoc` is loaded
 (napoleon loads it); the `cython-*` events need no other extension. Set
