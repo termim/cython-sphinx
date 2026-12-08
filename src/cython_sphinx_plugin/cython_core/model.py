@@ -11,6 +11,20 @@ DiagnosticSeverity = Literal["error", "warning", "note"]
 
 
 @dataclass(frozen=True)
+class ClassBase:
+    """One base class as written, and its Cython class when one is known.
+
+    ``cython_name`` is the qualified name of an extension type, or of a Python class
+    of the same module; ``module_name`` is the module that defines it. Both are
+    ``None`` for other bases (builtins, imported Python classes).
+    """
+
+    spelling: str
+    cython_name: str | None
+    module_name: str | None
+
+
+@dataclass(frozen=True)
 class Declaration:
     """A normalized Cython declaration with its compiler source location."""
 
@@ -24,6 +38,7 @@ class Declaration:
     line: int
     member_parent: str | None = None
     signature_key: tuple[str, ...] = field(default=(), repr=False)
+    bases: tuple[ClassBase, ...] = ()
 
 
 @dataclass(frozen=True)

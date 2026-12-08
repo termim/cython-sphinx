@@ -21,6 +21,7 @@ from Cython.Compiler.Nodes import (
 from Cython.Compiler.Scanning import FileSourceDescriptor
 
 from cython_sphinx_plugin.cython_core.model import (
+    ClassBase,
     Declaration,
     DiagnosticSeverity,
     ModuleParseResult,
@@ -346,6 +347,7 @@ def _declarations_from_scope(
                         visibility=str(entry.visibility),
                         source_path=source_path,
                         line=line,
+                        bases=_extension_type_bases(entry, qualified_name),
                     )
                 )
             if class_scope is not None:
@@ -442,6 +444,7 @@ def _declarations_from_tree(
                         source_path=source_path,
                         line=line,
                         member_parent=member_parent,
+                        bases=_python_class_bases(node, qualified_name, module_name),
                     )
                 )
                 current_parent = qualified_name
@@ -466,6 +469,7 @@ def _declarations_from_tree(
                         visibility=str(node.visibility),
                         source_path=source_path,
                         line=line,
+                        bases=_extension_type_bases(entry, qualified_name),
                     )
                 )
                 current_parent = qualified_name
@@ -669,6 +673,80 @@ def _python_argument_name(argument: Any) -> str:
     if entry is not None:
         return str(getattr(entry, "name", "") or "")
     return ""
+
+
+# Cython's module name for builtin types such as ``list``.
+_BUILTIN_MODULE = "__builtin__"
+
+
+def _extension_type_bases(entry: Any, qualified_name: str) -> tuple[ClassBase, ...]:
+    """Return the base of an extension type from its compiler type."""
+    base_type = getattr(getattr(entry, "type", None), "base_type", None)
+    if base_type is None:
+        logger.debug("Bases of %s: none", qualified_name)
+        return ()
+    name = str(base_type.name)
+    module_name = getattr(base_type, "module_name", None)
+    if getattr(base_type, "is_builtin_type", False) or not module_name:
+        base = ClassBase(name, None, None)
+    else:
+        module_name = str(module_name)
+        cython_name = f"{module_name}.{name}"
+        own_module = qualified_name.rpartition(".")[0]
+        spelling = name if module_name == own_module else cython_name
+        base = ClassBase(spelling, cython_name, module_name)
+    logger.debug("Bases of %s: %s", qualified_name, [base])
+    return (base,)
+
+
+def _python_class_bases(
+    node: Any, qualified_name: str, module_name: str
+) -> tuple[ClassBase, ...]:
+    """Return the bases of a Python class as written in its ``class`` statement."""
+    # After analysis, ``bases`` may be a call building the tuple; ``orig_bases``
+    # keeps the expressions as written.
+    tuple_node = getattr(node, "orig_bases", None) or getattr(node, "bases", None)
+    bases: list[ClassBase] = []
+    for expression in getattr(tuple_node, "args", None) or ():
+        spelling = _dotted_spelling(expression)
+        if spelling is None:
+            logger.debug(
+                "Cannot spell a base expression %s of %s; skipping it",
+                type(expression).__name__,
+                qualified_name,
+            )
+            continue
+        bases.append(_python_base(expression, spelling, module_name))
+    logger.debug("Bases of %s: %s", qualified_name, bases)
+    return tuple(bases)
+
+
+def _python_base(expression: Any, spelling: str, module_name: str) -> ClassBase:
+    entry = getattr(expression, "entry", None)
+    entry_type = getattr(entry, "type", None)
+    if getattr(entry_type, "is_extension_type", False) and not getattr(
+        entry_type, "is_builtin_type", False
+    ):
+        type_module = str(getattr(entry_type, "module_name", "") or module_name)
+        return ClassBase(spelling, f"{type_module}.{entry_type.name}", type_module)
+    entry_name = str(getattr(entry, "qualified_name", "") or "")
+    if entry_name.startswith(f"{module_name}.") and "." not in spelling:
+        return ClassBase(spelling, entry_name, module_name)
+    return ClassBase(spelling, None, None)
+
+
+def _dotted_spelling(expression: Any) -> str | None:
+    """Spell a name or a dotted attribute expression; None for anything else."""
+    type_name = type(expression).__name__
+    if type_name == "NameNode":
+        return str(expression.name)
+    if type_name == "AttributeNode":
+        owner = _dotted_spelling(getattr(expression, "obj", None))
+        attribute = getattr(expression, "attribute", None)
+        if owner is None or attribute is None:
+            return None
+        return f"{owner}.{attribute}"
+    return None
 
 
 def _python_expression_spelling(expression: Any) -> str:

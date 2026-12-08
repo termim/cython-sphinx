@@ -430,3 +430,98 @@ def test_module_without_a_docstring_reports_none(document_module, files) -> None
     assert result.module_docstring is None
     assert result.module_docstring_path is None
     assert result.module_docstring_line is None
+
+
+# --- Class bases ---------------------------------------------------------------------
+
+BASES_PYX = (
+    "from geometry cimport Shape\n"
+    "cimport geometry\n"
+    "import collections\n"
+    "\n"
+    "cdef class A:\n"
+    "    pass\n"
+    "\n"
+    "cdef class B(A):\n"
+    "    pass\n"
+    "\n"
+    "cdef class C(Shape):\n"
+    "    pass\n"
+    "\n"
+    "cdef class D(geometry.Shape):\n"
+    "    pass\n"
+    "\n"
+    "cdef class L(list):\n"
+    "    pass\n"
+    "\n"
+    "class P(A):\n"
+    "    pass\n"
+    "\n"
+    "class Q(collections.OrderedDict, Exception):\n"
+    "    pass\n"
+    "\n"
+    "class R:\n"
+    "    pass\n"
+    "\n"
+    "class S(P):\n"
+    "    pass\n"
+)
+
+
+def _bases_by_class(result) -> dict[str, tuple]:
+    return {
+        item.qualified_name: item.bases
+        for item in result.declarations
+        if item.kind in ("extension_type", "python_class")
+    }
+
+
+def test_class_bases_are_recorded_for_extension_types_and_python_classes(
+    document_module,
+) -> None:
+    from cython_sphinx_plugin.cython_core import ClassBase
+
+    result = document_module(
+        {"sample.pyx": BASES_PYX},
+        include_files={"geometry.pxd": "cdef class Shape:\n    cdef double width\n"},
+    )
+
+    assert not [issue for issue in result.issues if issue.severity == "error"]
+    assert _bases_by_class(result) == {
+        "sample.A": (),
+        "sample.B": (ClassBase("A", "sample.A", "sample"),),
+        "sample.C": (ClassBase("geometry.Shape", "geometry.Shape", "geometry"),),
+        "sample.D": (ClassBase("geometry.Shape", "geometry.Shape", "geometry"),),
+        "sample.L": (ClassBase("list", None, None),),
+        "sample.P": (ClassBase("A", "sample.A", "sample"),),
+        "sample.Q": (
+            ClassBase("collections.OrderedDict", None, None),
+            ClassBase("Exception", None, None),
+        ),
+        "sample.R": (),
+        "sample.S": (ClassBase("P", "sample.P", "sample"),),
+    }
+
+
+def test_class_bases_declared_in_the_pxd_survive_the_merge_with_the_pyx(
+    document_module,
+) -> None:
+    from cython_sphinx_plugin.cython_core import ClassBase
+
+    result = document_module(
+        {
+            "sample.pxd": "cdef class A:\n    pass\n\ncdef class B(A):\n    pass\n",
+            "sample.pyx": (
+                "cdef class A:\n"
+                '    """Base."""\n'
+                "\n"
+                "cdef class B(A):\n"
+                '    """Derived."""\n'
+            ),
+        }
+    )
+
+    bases = _bases_by_class(result)
+    assert bases == {"sample.A": (), "sample.B": (ClassBase("A", "sample.A", "sample"),)}
+    derived = next(item for item in result.declarations if item.qualified_name == "sample.B")
+    assert derived.docstring == "Derived."
