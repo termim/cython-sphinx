@@ -24,6 +24,8 @@ Then add a directive to an `.rst` page:
 
 ```rst
 .. autocython:: demo
+   :members:
+   :undoc-members:
 ```
 
 For example, `../src/demo.pxd` can declare `cpdef int add(int left, int right)`. The
@@ -38,7 +40,10 @@ extension documents that declaration without importing `demo`.
   `cython:automethod`, and `cython:autofunction`, alongside autodoc's directives.
 - Supports shortened declaration display names while retaining fully qualified
   cross-reference targets.
-- Filters underscore-prefixed and `extern` declarations by default; opt in per directive.
+- Selects and orders members with autodoc's options and defaults (`:members:`,
+  `:undoc-members:`, `:private-members:`, `autodoc_default_options`, ...).
+- Emits autodoc-compatible events, so napoleon and other autodoc handlers apply to
+  Cython docstrings.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
 
 ## Documentation
@@ -48,8 +53,9 @@ The documentation is published at https://cython-sphinx-plugin.readthedocs.io/.
 | Guide                                                                                           | Description                                             |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | [Getting Started](https://cython-sphinx-plugin.readthedocs.io/en/latest/getting-started.html)   | Install and configure a first Sphinx project            |
-| [Configuration](https://cython-sphinx-plugin.readthedocs.io/en/latest/configuration.html)       | Source paths and signature display                      |
-| [Using autocython](https://cython-sphinx-plugin.readthedocs.io/en/latest/using-autocython.html) | Declarations, single objects, display, and autodoc      |
+| [Configuration](https://cython-sphinx-plugin.readthedocs.io/en/latest/configuration.html)       | Source paths, default options, and signature display    |
+| [Using autocython](https://cython-sphinx-plugin.readthedocs.io/en/latest/using-autocython.html) | Members, options, single objects, and autodoc           |
+| [Events and Extensions](https://cython-sphinx-plugin.readthedocs.io/en/latest/events.html)      | Event handlers, the autodoc bridge, and napoleon        |
 | [Live Example](https://cython-sphinx-plugin.readthedocs.io/en/latest/example.html)              | Sample modules rendered by the directives               |
 | [Diagnostics](https://cython-sphinx-plugin.readthedocs.io/en/latest/diagnostics.html)           | Parser messages, cross-references, and rebuilds         |
 | [Reference](https://cython-sphinx-plugin.readthedocs.io/en/latest/reference.html)               | Every option, role, and configuration value             |

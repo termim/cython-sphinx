@@ -2,16 +2,17 @@
 
 # Configuration
 
-Configure these values in Sphinx's `conf.py`. Both settings accept a list or
-tuple of existing directory paths; relative paths are resolved from the
-configuration directory. The signature display setting accepts one of two
-string values.
+Configure these values in Sphinx's `conf.py`. The path settings accept a list or tuple of
+existing directory paths; relative paths are resolved from the configuration directory.
 
-| Setting | Default | Purpose |
-|---------|---------|---------|
-| `cython_source_roots` | Sphinx source directory | Find modules named by `autocython` |
-| `cython_include_dirs` | Empty | Resolve Cython `cimport` dependencies |
-| `cython_signature_style` | `qualified` | Display qualified or shortened declaration names |
+| Setting                           | Default                 | Purpose                                               |
+| --------------------------------- | ----------------------- | ----------------------------------------------------- |
+| `cython_source_roots`             | Sphinx source directory | Find modules named by `autocython`                    |
+| `cython_include_dirs`             | Empty                   | Resolve Cython `cimport` dependencies                 |
+| `cython_signature_style`          | `qualified`             | Display qualified or shortened declaration names      |
+| `cython_default_options`          | Empty                   | Default directive options                             |
+| `cython_inherit_autodoc_defaults` | `True`                  | Start from `autodoc_default_options`                  |
+| `cython_autodoc_events`           | `True`                  | Also emit `autodoc-process-docstring` and skip events |
 
 If `cython_source_roots` is omitted or empty, the Sphinx source directory is
 searched. Invalid paths are reported as configuration errors rather than being
@@ -67,8 +68,60 @@ setting for one module. Both styles keep fully qualified names as the internal
 targets, so cross-references continue to use names such as
 `package.geometry.Point.distance`.
 
+## Default Options
+
+Directive options that a page does not give come from two layers. The behaviour is
+identical to autodoc's documented behaviour for `autodoc_default_options`:
+
+1. `autodoc_default_options`, when autodoc is loaded and `cython_inherit_autodoc_defaults`
+   is `True`. Keys that the Cython directives do not support, such as
+   `imported-members`, are ignored.
+2. `cython_default_options`, which overrides the first layer key by key.
+
+```python
+autodoc_default_options = {"members": True, "member-order": "bysource"}
+cython_default_options = {"extern-members": True, "member-order": None}
+```
+
+Here `autocython` renders the members, includes `extern` declarations, and uses the
+default member order, because `None` removed the inherited `member-order`.
+
+| Value    | In `autodoc_default_options`                             | In `cython_default_options`            |
+| -------- | -------------------------------------------------------- | -------------------------------------- |
+| `True`   | The option is given without a value                      | The option is given without a value    |
+| `None`   | The option is given without a value, as Sphinx documents | Removes the key inherited from autodoc |
+| A string | The option's value                                       | The option's value                     |
+
+The supported keys are `members`, `undoc-members`, `private-members`, `special-members`,
+`exclude-members`, `member-order`, `no-index`, `no-index-entry`, and the Cython-only
+`extern-members`. A default applies only to directives that accept the option:
+`cython:automethod` and `cython:autofunction` take only `no-index` and `no-index-entry`.
+An unknown key or a value that is not `True`, `None`, or a string in
+`cython_default_options` produces one warning at `conf.py` and is ignored.
+
+On a page, the directive's own value always overrides the default, `:members: +name`
+extends a default list of names, and `:no-members:` (or `:no-<option>:`) cancels a
+default. This follows the Sphinx documentation. Sphinx's own autodoc code differs in one
+case: with a `True` default, it renders every member even when the page names some with
+`:members: name`. The Cython directives render only the named members.
+
+When there is no default list to extend, because the default is `True` or there is no
+default, the `+` is dropped: `:members: +name` then works like `:members: name` and
+documents only the named members.
+
+Without a `member-order` key in either layer, the order is `autodoc_member_order` when
+autodoc is loaded and `cython_inherit_autodoc_defaults` is `True`; otherwise it is
+`alphabetical`.
+
+## Events
+
+`cython_autodoc_events = False` stops the `autodoc-process-docstring` and
+`autodoc-skip-member` events for Cython declarations; the `cython-*` events are always
+emitted. See [Events and Extensions](events.md).
+
 ## See Also
 
 - [Getting Started](getting-started.md) — installation and initial Sphinx setup
 - [Using autocython](using-autocython.md) — declaration and display options
+- [Events and Extensions](events.md) — handlers, the autodoc bridge, and napoleon
 - [Diagnostics](diagnostics.md) — parser messages and dependency rebuilds

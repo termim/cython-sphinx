@@ -39,6 +39,7 @@ Document a module from an `.rst` page:
 
 ```rst
 .. autocython:: package.geometry
+   :members:
 ```
 
 or one declaration at a time with `cython:autoclass`, `cython:automethod`, and
@@ -54,6 +55,7 @@ or one declaration at a time with `cython:autoclass`, `cython:automethod`, and
 getting-started
 configuration
 using-autocython
+events
 example
 diagnostics
 reference

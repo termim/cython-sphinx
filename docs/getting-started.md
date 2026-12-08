@@ -49,7 +49,13 @@ Add an `autocython` directive to an `.rst` page:
 
 ```rst
 .. autocython:: demo
+   :members:
+   :undoc-members:
 ```
+
+As with autodoc's `automodule`, `:members:` renders the module's members, and
+`:undoc-members:` includes those without a docstring; see
+[Using autocython](using-autocython.md).
 
 The module name is qualified by its path under a configured source root. For
 example, `src/demo.pxd` or `src/demo.pyx` is documented as `demo`; a file at

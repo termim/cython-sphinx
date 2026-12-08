@@ -1,4 +1,4 @@
-:doc:`← Previous Page <using-autocython>` · `Back to README
+:doc:`← Previous Page <events>` · `Back to README
 <https://github.com/termim/cython-sphinx#readme>`_ · :doc:`Next Page → <diagnostics>`
 
 Live Example

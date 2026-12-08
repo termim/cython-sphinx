@@ -100,6 +100,18 @@ options such as `no-index`, `no-index-entry`, `no-contents-entry`, and `no-types
 Use fully qualified names. Unresolved, ambiguous, and duplicate targets produce Sphinx
 warnings; see [Diagnostics](diagnostics.md).
 
+## Events
+
+| Event                      | Arguments                                  | Return                         | Details                            |
+| -------------------------- | ------------------------------------------ | ------------------------------ | ---------------------------------- |
+| `cython-skip-member`       | `app, what, name, obj, skip, options`      | `True`, `False`, or `None`     | [Events and Extensions](events.md) |
+| `cython-process-docstring` | `app, what, name, obj, options, lines`     | Nothing; edit `lines` in place | [Events and Extensions](events.md) |
+| `cython-process-signature` | `app, what, name, obj, options, signature` | A signature string, or `None`  | [Events and Extensions](events.md) |
+| `cython-process-bases`     | Registered; not emitted yet                | —                              | [Events and Extensions](events.md) |
+
+`obj` is always `None`. With `cython_autodoc_events = True`, `autodoc-skip-member` and
+`autodoc-process-docstring` are emitted after their `cython-*` counterparts.
+
 ## Configuration Values
 
 Set these in `conf.py`. All three use the `env` rebuild scope: changing one rebuilds every
@@ -118,4 +130,5 @@ page.
 
 - [Using autocython](using-autocython.md) — directive options and cross-references
 - [Configuration](configuration.md) — source paths and signature display
+- [Events and Extensions](events.md) — handlers and the autodoc bridge
 - [Live Example](example.rst) — the directive's real output

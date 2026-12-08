@@ -24,9 +24,9 @@ src/
 └── cython_sphinx_plugin/
     ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
     ├── cython_core/   # Cython compiler adapter (parser.py) and frozen records (model.py); no Sphinx imports
-    ├── services/      # Source resolution and documentation assembly; no Sphinx imports
-    └── sphinx/        # setup(), config values, autocython directive, cython domain
-tests/                 # Parser, source-resolver, Sphinx integration, package-build, publish-workflow tests
+    ├── services/      # Source resolution, member selection, default options; no Sphinx imports
+    └── sphinx/        # setup(), config values, events, autocython directives, cython domain
+tests/                 # Parser, resolver, member filtering, option defaults, events, directive options, Sphinx integration, package-build, publish-workflow tests
 docs/                  # MyST user guides, example.rst + example/ live autocython sample (docs/_build/ is generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
@@ -47,7 +47,9 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | `src/cython_sphinx_plugin/sphinx/config.py`                         | `cython_*` config values and search-path resolution                           |
 | `src/cython_sphinx_plugin/sphinx/directives.py`                     | `autocython` directive                                                        |
 | `src/cython_sphinx_plugin/sphinx/domains.py`                        | `cython` domain: object descriptions, xrefs, parallel merge                   |
-| `src/cython_sphinx_plugin/services/cython_documentation_service.py` | Resolve, parse, and filter one module                                         |
+| `src/cython_sphinx_plugin/sphinx/events.py`                         | `cython-*` events and the `autodoc-*` bridge                                  |
+| `src/cython_sphinx_plugin/services/cython_documentation_service.py` | Resolve, parse, select, and order one module's members                        |
+| `src/cython_sphinx_plugin/services/option_defaults.py`              | Resolve and merge autodoc-style default options                               |
 | `src/cython_sphinx_plugin/services/source_resolver.py`              | Cython module source lookup                                                   |
 | `src/cython_sphinx_plugin/cython_core/parser.py`                    | Cython compiler adapter                                                       |
 | `src/cython_sphinx_plugin/cython_core/model.py`                     | Declaration and diagnostic records                                            |
@@ -59,8 +61,9 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | ---------------- | -------------------------- | ------------------------------------------- |
 | README           | `README.md`                | Project landing page                        |
 | Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup         |
-| Configuration    | `docs/configuration.md`    | Source paths and signature display          |
-| Using autocython | `docs/using-autocython.md` | Declarations, single objects, and autodoc   |
+| Configuration    | `docs/configuration.md`    | Source paths, default options, display      |
+| Using autocython | `docs/using-autocython.md` | Members, options, single objects, autodoc   |
+| Events           | `docs/events.md`           | Event handlers, autodoc bridge, napoleon    |
 | Live Example     | `docs/example.rst`         | Sample modules rendered by the directives   |
 | Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds    |
 | Reference        | `docs/reference.md`        | Every option, role, and config value        |

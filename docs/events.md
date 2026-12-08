@@ -1,0 +1,131 @@
+[← Previous Page](using-autocython.md) · [Back to README](../README.md) ·
+[Next Page →](example.rst)
+
+# Events and Extensions
+
+The directives emit Sphinx events that let an extension edit docstrings and signatures and
+decide which members are rendered. The events take the same arguments as autodoc's
+events, so handlers written for autodoc, such as `sphinx.ext.napoleon`, also work for
+Cython declarations.
+
+## Events
+
+| Event                      | Arguments                                  | Return                            | Emitted for                                   |
+| -------------------------- | ------------------------------------------ | --------------------------------- | --------------------------------------------- |
+| `cython-skip-member`       | `app, what, name, obj, skip, options`      | `True` skip, `False` keep, `None` | Each member candidate                         |
+| `cython-process-docstring` | `app, what, name, obj, options, lines`     | Nothing; edit `lines` in place    | The module docstring and each rendered object |
+| `cython-process-signature` | `app, what, name, obj, options, signature` | A new signature string, or `None` | Each rendered object                          |
+| `cython-process-bases`     | Registered for handlers; not emitted yet   | —                                 | Reserved for class bases (`show-inheritance`) |
+
+Connect handlers in `conf.py` or in an extension:
+
+```python
+def add_note(app, what, name, obj, options, lines):
+    if what == "module":
+        lines.extend(["", "Generated from the Cython sources."])
+
+
+def setup(app):
+    app.connect("cython-process-docstring", add_note)
+```
+
+## Arguments
+
+- `obj` is always `None`: the module is never imported, so there is no object.
+- `name` is the fully qualified name (`package.geometry.Point.norm`) for
+  `cython-process-docstring` and `cython-process-signature`, and the member's own name
+  (`norm`) for `cython-skip-member`, as in autodoc.
+- `what` is the kind of the object for `cython-process-docstring` and
+  `cython-process-signature` (see the table below). For `cython-skip-member` it is the
+  kind of the member's parent, `module` or `class`, as in autodoc.
+- `options` is a read-only object with autodoc's attribute names: `members`,
+  `undoc_members`, `private_members`, `special_members`, `exclude_members`,
+  `inherited_members`, `show_inheritance`, `member_order`, `no_index`, and `noindex`. Any
+  other attribute reads as `None`. `options.domain` is `"cython"`, so a handler can tell
+  Cython declarations from autodoc's.
+- `skip` is the decision of the member rules in
+  [Using autocython](using-autocython.md).
+- `lines` is the docstring split into lines, with its indentation removed as autodoc
+  does.
+- `signature` is the full Cython signature written to the page, such as
+  `cpdef double package.geometry.distance(Point a, Point b) except *`.
+
+| Declaration                    | `what`      |
+| ------------------------------ | ----------- |
+| Module docstring               | `module`    |
+| Extension type or Python class | `class`     |
+| Module-level function          | `function`  |
+| Method                         | `method`    |
+| Field                          | `attribute` |
+
+## Order of Handlers
+
+For a member, `cython-skip-member` handlers run first; the first handler that returns
+`True` or `False` decides. When none decides and `cython_autodoc_events` is `True` (the
+default), `autodoc-skip-member` is emitted with the same arguments. When no handler
+decides, the member rules decide. `cython-skip-member` is not emitted for the module
+docstring or for the target of `cython:autoclass`, `cython:automethod`, and
+`cython:autofunction`, which is always rendered.
+
+For a docstring, all `cython-process-docstring` handlers run, then all
+`autodoc-process-docstring` handlers when `cython_autodoc_events` is `True`. All handlers
+receive the same `lines` list.
+
+`cython-process-signature` has no autodoc counterpart, because autodoc's signature event
+receives arguments and a return annotation, not a Cython signature. Its first string
+result replaces the signature.
+
+Handlers can connect to the `autodoc-*` events only when `sphinx.ext.autodoc` is loaded
+(napoleon loads it); the `cython-*` events need no other extension. Set
+`cython_autodoc_events = False` in `conf.py` to keep autodoc handlers away from Cython
+declarations.
+
+A handler that raises an exception fails the build, as for any Sphinx event. When a
+docstring handler changes the number of lines, warnings from that docstring are reported
+at the docstring's first source line.
+
+To make an autodoc handler skip Cython declarations, test the domain:
+
+```python
+def skip_internal(app, what, name, obj, skip, options):
+    if getattr(options, "domain", None) == "cython":
+        return None  # leave Cython members to the member rules
+    return name.startswith("internal_") or None
+```
+
+## napoleon
+
+Add napoleon to the extensions; Google and NumPy style docstrings in Cython sources are
+then converted like Python docstrings:
+
+```python
+extensions = ["sphinx.ext.autodoc", "sphinx.ext.napoleon", "cython_sphinx_plugin"]
+```
+
+napoleon handles `autodoc-skip-member` too. It reads `obj.__doc__` to find out whether a
+member is documented, and since `obj` is `None` it treats every module-level member as
+documented. With `napoleon_include_private_with_doc`,
+`napoleon_include_special_with_doc`, or `napoleon_include_init_with_doc` set to `True`,
+it therefore renders private, special, or `__init__` module members even without a
+docstring. Class members are not affected.
+
+To keep the member rules for Cython members while using these settings, decide in a
+`cython-skip-member` handler, which runs before napoleon's handler:
+
+```python
+def keep_cython_rules(app, what, name, obj, skip, options):
+    return skip  # True or False: napoleon's autodoc-skip-member handler is not called
+
+
+def setup(app):
+    app.connect("cython-skip-member", keep_cython_rules)
+```
+
+`cython_autodoc_events = False` also stops napoleon's skip handler, but it stops its
+docstring conversion as well.
+
+## See Also
+
+- [Using autocython](using-autocython.md) — member options and rules
+- [Configuration](configuration.md) — `cython_autodoc_events` and default options
+- [Reference](reference.md) — every option, event, and setting
