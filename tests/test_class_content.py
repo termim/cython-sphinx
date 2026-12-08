@@ -216,3 +216,44 @@ def test_missing_docstring_has_no_signatures() -> None:
 )
 def test_separated_adds_the_constructors_to_special_members(selection, expected) -> None:
     assert separated_special_members(selection) == expected
+
+
+# --- Review fixes --------------------------------------------------------------------
+
+
+def test_class_content_init_without_a_constructor_docstring_uses_the_class_docstring() -> (
+    None
+):
+    """autodoc keeps the class docstring when no constructor has one."""
+    members = [_method("__init__", "self, w")]
+
+    parts = class_docstring(_class(), members, "init")
+
+    assert _texts(parts) == ["Class doc."]
+    assert parts[0].source.qualified_name == "sample.Box"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "expected"),
+    [
+        ("self, cls", "cls"),
+        ("Box self, double x", "double x"),
+        ("self", ""),
+        ("*args, **kwargs", "*args, **kwargs"),
+    ],
+)
+def test_constructor_parameters_drop_only_the_receiver(parameters, expected) -> None:
+    members = [_method("__init__", parameters)]
+
+    assert constructor_parameters(_class(), members) == expected
+
+
+def test_class_docstring_signature_accepts_the_class_and_constructor_names() -> None:
+    docstring = "Box(width, height=1) -> None\n__init__(self, w)\n\nA box."
+
+    signatures, rest = split_docstring_signatures(
+        docstring, ("Box", "__init__"), is_class=True
+    )
+
+    assert signatures == ("(width, height=1)", "(self, w)")
+    assert rest == "A box."

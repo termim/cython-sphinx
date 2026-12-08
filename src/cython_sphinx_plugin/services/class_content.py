@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -33,9 +33,6 @@ _INIT_DOCSTRINGS: dict[str, tuple[str, ...]] = {
 }
 # Added to ``special-members`` by ``autodoc_class_signature = "separated"``.
 SEPARATED_CONSTRUCTORS: tuple[str, ...] = ("__init__", "__new__", "__cinit__")
-# The receiver parameters dropped from a constructor signature.
-_RECEIVERS = frozenset({"self", "cls"})
-
 # autodoc's ``py_ext_sig_re``: ``[module::][Class.]name[[types]](args)[ -> ret]``.
 _SIGNATURE_LINE = re.compile(
     r"""^ ([\w.]+::)?            # explicit module name
@@ -71,11 +68,7 @@ def constructor_parameters(
         if parameters is None:
             logger.debug("Cannot read the parameters of %s", member.qualified_name)
             continue
-        kept = [
-            parameter for parameter in split_top_level(parameters)
-            if parameter.split(":")[0].split("=")[0].strip() not in _RECEIVERS
-        ]
-        result = ", ".join(kept)
+        result = ", ".join(_without_receiver(split_top_level(parameters)))
         logger.debug(
             "Constructor of %s: %s (%r)", class_declaration.qualified_name, name, result
         )
@@ -100,6 +93,15 @@ def class_docstring(
             if member is not None and _has_text(member.docstring):
                 parts.append(ClassDocstringPart(member.docstring or "", member))
                 break
+        if not parts and content == "init" and _has_text(class_declaration.docstring):
+            # autodoc keeps the class docstring when no constructor has one.
+            logger.debug(
+                "No constructor docstring for %s; using the class docstring",
+                class_declaration.qualified_name,
+            )
+            parts.append(
+                ClassDocstringPart(class_declaration.docstring or "", class_declaration)
+            )
     logger.debug(
         "Class docstring of %s (%s) from: %s",
         class_declaration.qualified_name,
@@ -110,25 +112,33 @@ def class_docstring(
 
 
 def split_docstring_signatures(
-    docstring: str | None, short_name: str
+    docstring: str | None,
+    names: str | Collection[str],
+    *,
+    is_class: bool = False,
 ) -> tuple[tuple[str, ...], str | None]:
-    """Remove leading signature lines of ``short_name`` from a docstring.
+    """Remove leading signature lines of one of ``names`` from a docstring.
 
     Returns the signatures as ``(args)`` or ``(args) -> ret`` and the rest of the
     docstring (None when nothing is left), as ``autodoc_docstring_signature`` does.
+    For a class, ``names`` holds the class, ``__init__``, and its bases, and a
+    ``-> None`` return annotation is dropped, as autodoc does.
     """
     if not docstring:
         return (), docstring
+    accepted = {names} if isinstance(names, str) else set(names)
     lines = docstring.splitlines()
     signatures: list[str] = []
     for line in lines:
         match = _SIGNATURE_LINE.match(line.strip())
-        if match is None or match.group(3) != short_name or match.group(5) is None:
+        if match is None or match.group(3) not in accepted or match.group(5) is None:
             break
         arguments, annotation = match.group(5), match.group(6)
+        if is_class and annotation == "None":
+            annotation = None
         signature = f"({arguments})" + (f" -> {annotation}" if annotation else "")
         signatures.append(signature)
-        logger.debug("Docstring signature of %s: %s", short_name, signature)
+        logger.debug("Docstring signature of %s: %s", match.group(3), signature)
     if not signatures:
         return (), docstring
     rest = "\n".join(lines[len(signatures) :]).strip("\n")
@@ -201,6 +211,16 @@ def _parameter_text(signature: str) -> str | None:
             if depth == 0:
                 return signature[start + 1 : index]
     return None
+
+
+def _without_receiver(parameters: list[str]) -> list[str]:
+    """Drop the first parameter (``self``/``cls``, typed or not), as autodoc does.
+
+    A first ``*args`` or ``**kwargs`` is not a receiver and is kept.
+    """
+    if parameters and not parameters[0].startswith("*"):
+        return parameters[1:]
+    return parameters
 
 
 def _members_by_short_name(members: Iterable[Declaration]) -> dict[str, Declaration]:

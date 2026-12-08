@@ -19,6 +19,7 @@ from cython_sphinx_plugin.cython_core.model import Declaration, ParseDiagnostic
 from cython_sphinx_plugin.services.cython_documentation_service import (
     ALL,
     CythonDocumentation,
+    DocumentationEntry,
     MemberOptions,
     MemberOrder,
     MemberSelection,
@@ -310,7 +311,7 @@ class _ParserBackedDirective(SphinxDirective):
             return []
 
         generated = self._render(
-            app, result, signature_style, effective, member_options
+            app, result, signature_style, effective, member_options, location
         )
         if self._warn_if_empty(result, generated, location):
             return []
@@ -360,6 +361,9 @@ class _ParserBackedDirective(SphinxDirective):
         for issue in result.issues:
             if issue in search_paths.issues:
                 continue
+            if isinstance(issue, ResolutionIssue) and issue.subject is not None:
+                # Reported by _render once it is known whether the subject is rendered.
+                continue
             self._log_issue(issue, location)
         self._log_unmatched_members(result, location)
 
@@ -370,12 +374,14 @@ class _ParserBackedDirective(SphinxDirective):
         signature_style: str,
         effective: Mapping[str, str | None],
         member_options: MemberOptions,
+        location: str,
     ) -> StringList:
         """Decide skips through events, then generate the domain directives."""
         options = _event_options(effective, member_options)
         kept = rendered_entries(
             result.entries, lambda entry: decide_skip(app, entry, options)
         )
+        self._log_subject_issues(result, kept, location)
         declarations = tuple(entry.declaration for entry in kept)
         logger.debug(
             "Cython %s %s emitted object counts: %s",
@@ -397,6 +403,8 @@ class _ParserBackedDirective(SphinxDirective):
             show_inheritance=member_options.show_inheritance,
             class_bases=dict(result.class_bases),
             class_members=dict(result.class_members),
+            class_mro=dict(result.class_mro),
+            docstring_sources=dict(result.docstring_sources),
         )
         generated = StringList()
         if self.renders_module_docstring:
@@ -446,6 +454,24 @@ class _ParserBackedDirective(SphinxDirective):
             sources.pyx_path if sources else None,
             result.source_files,
         )
+
+    def _log_subject_issues(
+        self,
+        result: CythonDocumentation,
+        kept: tuple[DocumentationEntry, ...],
+        location: str,
+    ) -> None:
+        """Report issues about one declaration only when it is rendered."""
+        rendered = {entry.declaration.qualified_name for entry in kept}
+        for issue in result.issues:
+            if not isinstance(issue, ResolutionIssue) or issue.subject is None:
+                continue
+            if issue.subject not in rendered:
+                logger.debug(
+                    "Not reporting %s for %s: it is not rendered", issue.code, issue.subject
+                )
+                continue
+            self._log_issue(issue, location)
 
     def _log_issue(
         self,

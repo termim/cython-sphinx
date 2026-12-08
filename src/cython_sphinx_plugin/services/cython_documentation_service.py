@@ -20,7 +20,7 @@ from cython_sphinx_plugin.services.inheritance import (
     DocstringSource,
     ResolvedBase,
     inherited_docstring,
-    inherited_members,
+    inherited_members as inherited_members_of,
     is_class,
     short_name,
     unresolved_base_issue,
@@ -129,6 +129,10 @@ class CythonDocumentation:
     # Every member of each documented class, selected or not: own members first,
     # then members found through its bases (for constructors and their docstrings).
     class_members: tuple[tuple[str, tuple[Declaration, ...]], ...] = ()
+    # The short names of each documented class and its bases in resolution order.
+    class_mro: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Where inherited docstrings were written, by the inheriting declaration's name.
+    docstring_sources: tuple[tuple[str, DocstringSource], ...] = ()
 
 
 def document_cython_module(
@@ -144,8 +148,19 @@ def document_cython_module(
         return _unresolved_documentation(module_name, resolution.issues)
 
     parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
+    resolver = BaseResolver(module_name, parsed.declarations, search_paths)
+    sources: dict[str, DocstringSource] = {}
+    declarations, scope = _module_inheritance_scope(
+        parsed.declarations, options, resolver, sources, inherit_docstrings
+    )
     inheritance = _apply_inheritance(
-        module_name, parsed.declarations, search_paths, options, inherit_docstrings
+        module_name,
+        declarations,
+        resolver,
+        scope=scope,
+        inherited_members=options.inherited_members,
+        inherit_docstrings=inherit_docstrings,
+        sources=sources,
     )
     selection = _select_module_members(inheritance.declarations, options)
     return _parsed_documentation(
@@ -176,12 +191,16 @@ def document_cython_object(
         return _unresolved_documentation(lookup.qualified_target, lookup.issues)
 
     parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
+    scope, inherited = _object_inheritance_scope(
+        lookup.qualified_target, object_kind, options, parsed.declarations
+    )
     inheritance = _apply_inheritance(
         resolution.module_name,
         parsed.declarations,
-        search_paths,
-        options,
-        inherit_docstrings,
+        BaseResolver(resolution.module_name, parsed.declarations, search_paths),
+        scope=scope,
+        inherited_members=inherited,
+        inherit_docstrings=inherit_docstrings,
     )
     selection = _select_object(
         inheritance.declarations, lookup.qualified_target, object_kind, options
@@ -243,6 +262,8 @@ class _Selection:
     extra_source_files: tuple[Path, ...] = ()
     class_bases: tuple[tuple[str, tuple[ResolvedBase, ...]], ...] = ()
     class_members: tuple[tuple[str, tuple[Declaration, ...]], ...] = ()
+    class_mro: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    docstring_sources: tuple[tuple[str, DocstringSource], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -261,7 +282,17 @@ class _Inheritance:
         entries = tuple(
             _annotated_entry(entry, inherited_from, sources) for entry in selection.entries
         )
-        classes = [entry.declaration for entry in entries if is_class(entry.declaration)]
+        # Only classes rendered by default; event handlers may still skip some, so
+        # the base warnings carry their class as ``subject``.
+        classes = [
+            entry.declaration
+            for entry in rendered_entries(entries, lambda entry: entry.default_skip)
+            if is_class(entry.declaration)
+        ]
+        logger.debug(
+            "Inheritance details for rendered classes: %s",
+            [declaration.qualified_name for declaration in classes],
+        )
         issues: list[ResolutionIssue] = []
         if options.inherited_members is not None:
             for declaration in classes:
@@ -280,6 +311,13 @@ class _Inheritance:
             (declaration.qualified_name, self._all_members(declaration))
             for declaration in classes
         )
+        class_mro = tuple(
+            (
+                declaration.qualified_name,
+                tuple(short_name(base.name) for base in self.resolver.linearize(declaration)),
+            )
+            for declaration in classes
+        )
         return replace(
             selection,
             entries=entries,
@@ -287,6 +325,8 @@ class _Inheritance:
             extra_source_files=self.resolver.source_files,
             class_bases=class_bases,
             class_members=class_members,
+            class_mro=class_mro,
+            docstring_sources=self.docstring_sources,
         )
 
     def _all_members(self, class_declaration: Declaration) -> tuple[Declaration, ...]:
@@ -322,40 +362,155 @@ def _annotated_entry(
     )
 
 
+def _module_inheritance_scope(
+    declarations: tuple[Declaration, ...],
+    options: MemberOptions,
+    resolver: BaseResolver,
+    sources: dict[str, DocstringSource],
+    inherit_docstrings: bool,
+) -> tuple[tuple[Declaration, ...], frozenset[str]]:
+    """Return the declarations and the classes that can be rendered.
+
+    Selection runs as if every declaration were documented, so only the name,
+    ``extern``, and exclusion rules decide; inheritance work is limited to these
+    classes, because the bases of the others are never needed. autodoc inherits
+    a docstring before deciding privacy, so a private class without one first
+    gets its inherited class docstring (a ``:meta public:`` field there makes it
+    public), and selection runs again only when that happened.
+    """
+    undocumented = replace(options, undoc_members=True)
+    selection = _select_module_members(declarations, undocumented)
+    if inherit_docstrings:
+        inherited = _with_private_class_docstrings(
+            declarations, selection, resolver, sources
+        )
+        if inherited is not declarations:
+            declarations = inherited
+            selection = _select_module_members(declarations, undocumented)
+    kept = rendered_entries(selection.entries, lambda entry: entry.default_skip)
+    names = frozenset(
+        entry.declaration.qualified_name for entry in kept if is_class(entry.declaration)
+    )
+    logger.debug("Classes in the inheritance scope: %s", sorted(names))
+    return declarations, names
+
+
+def _object_inheritance_scope(
+    qualified_target: str,
+    object_kind: ObjectKind,
+    options: MemberOptions,
+    declarations: tuple[Declaration, ...],
+) -> tuple[frozenset[str], frozenset[str] | None]:
+    """Return the classes and inherited-members value for one documented object.
+
+    A class needs its own inheritance. A method of the class itself needs its
+    class's bases only for a blank docstring; a method the class does not define
+    needs the members it inherits, so that it can be named as autodoc allows. A
+    module-level function needs none.
+    """
+    if object_kind == "class":
+        return frozenset({qualified_target}), options.inherited_members
+    if object_kind != "method":
+        return frozenset(), None
+    owner = qualified_target.rpartition(".")[0]
+    own = next(
+        (item for item in declarations if item.qualified_name == qualified_target), None
+    )
+    if own is None:
+        logger.debug("Method %s is not defined by %s; inheriting it", qualified_target, owner)
+        return frozenset({owner}), frozenset()
+    if not (own.docstring or "").strip():
+        logger.debug("Method %s has no docstring; inheriting one", qualified_target)
+        return frozenset({owner}), None
+    logger.debug("Method %s is documented by %s; no inheritance", qualified_target, owner)
+    return frozenset(), None
+
+
+def _with_private_class_docstrings(
+    declarations: tuple[Declaration, ...],
+    selection: _Selection,
+    resolver: BaseResolver,
+    sources: dict[str, DocstringSource],
+) -> tuple[Declaration, ...]:
+    """Give private classes without a docstring their inherited class docstring.
+
+    Returns ``declarations`` itself when no class received one; only class
+    docstrings are inherited here, and only for these classes.
+    """
+    candidates = {
+        entry.declaration.qualified_name
+        for entry in selection.entries
+        if entry.skip_reason == "private"
+        and is_class(entry.declaration)
+        and entry.declaration.bases
+        and not (entry.declaration.docstring or "").strip()
+    }
+    if not candidates:
+        return declarations
+    logger.debug("Private classes that may inherit a docstring: %s", sorted(candidates))
+    classes = {
+        item.qualified_name: item for item in declarations if item.qualified_name in candidates
+    }
+    updated = tuple(
+        _with_inherited_docstring(item, classes, resolver, sources)
+        if item.qualified_name in candidates
+        else item
+        for item in declarations
+    )
+    if all(new is old for new, old in zip(updated, declarations, strict=True)):
+        logger.debug("No private class inherited a docstring")
+        return declarations
+    return updated
+
+
 def _apply_inheritance(
     module_name: str,
     declarations: tuple[Declaration, ...],
-    search_paths: SourceSearchPaths,
-    options: MemberOptions,
+    resolver: BaseResolver,
+    *,
+    scope: frozenset[str],
+    inherited_members: frozenset[str] | None,
     inherit_docstrings: bool,
+    sources: dict[str, DocstringSource] | None = None,
 ) -> _Inheritance:
-    """Add inherited members and docstrings before selection, so filters see them."""
-    resolver = BaseResolver(module_name, declarations, search_paths)
+    """Add inherited members and docstrings before selection, so filters see them.
+
+    Only the classes in ``scope`` and their members inherit; other base modules are
+    not parsed.
+    """
     own: list[Declaration] = []
     appended: list[Declaration] = []
     inherited_from: dict[str, str] = {}
-    sources: dict[str, DocstringSource] = {}
+    # Docstrings already inherited before the scope was known (private classes).
+    sources = dict(sources or {})
     members_by_class: dict[str, list[Declaration]] = {}
     for declaration in declarations:
         if declaration.member_parent is not None:
             members_by_class.setdefault(declaration.member_parent, []).append(declaration)
 
-    classes = {item.qualified_name: item for item in declarations if is_class(item)}
+    classes = {
+        item.qualified_name: item
+        for item in declarations
+        if is_class(item) and item.qualified_name in scope
+    }
     for declaration in declarations:
+        in_scope = (
+            declaration.qualified_name in classes or declaration.member_parent in classes
+        )
         own.append(
             _with_inherited_docstring(declaration, classes, resolver, sources)
-            if inherit_docstrings
+            if inherit_docstrings and in_scope
             else declaration
         )
-    if options.inherited_members is not None:
+    if inherited_members is not None:
         for name, class_declaration in classes.items():
             if not class_declaration.bases:
                 continue
-            members = inherited_members(
+            members = inherited_members_of(
                 class_declaration,
                 members_by_class.get(name, ()),
                 resolver,
-                options.inherited_members,
+                inherited_members,
             )
             for member in members:
                 declaration = member.declaration
@@ -836,6 +991,8 @@ def _parsed_documentation(
         module_docstring_line=parsed.module_docstring_line,
         class_bases=selection.class_bases,
         class_members=selection.class_members,
+        class_mro=selection.class_mro,
+        docstring_sources=selection.docstring_sources,
     )
 
 

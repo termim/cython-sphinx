@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field
 
 from docutils.statemachine import StringList
@@ -19,7 +19,11 @@ from cython_sphinx_plugin.services.class_content import (
 from cython_sphinx_plugin.services.cython_documentation_service import (
     DocumentationEntry,
 )
-from cython_sphinx_plugin.services.inheritance import ResolvedBase, short_name
+from cython_sphinx_plugin.services.inheritance import (
+    DocstringSource,
+    ResolvedBase,
+    short_name,
+)
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     event_what,
@@ -53,6 +57,8 @@ class Rendering:
     show_inheritance: bool = False
     class_bases: Mapping[str, tuple[ResolvedBase, ...]] = field(default_factory=dict)
     class_members: Mapping[str, tuple[Declaration, ...]] = field(default_factory=dict)
+    class_mro: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    docstring_sources: Mapping[str, DocstringSource] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -124,19 +130,22 @@ class DeclarationRenderer:
         lines, locations = self._docstring_parts(entry)
         signatures = [own_signature]
         signature_source = "declaration"
-        if declaration.kind == "function" and self._rendering.docstring_signature:
-            found, rest = split_docstring_signatures(
-                "\n".join(lines), short_name(declaration.qualified_name)
+        is_class = _is_class_kind(declaration)
+        mixed = self._rendering.class_signature == "mixed"
+        # autodoc reads class signatures from the docstring only in ``mixed`` mode.
+        if self._rendering.docstring_signature and (not is_class or mixed):
+            found = _split_signature_lines(
+                lines, self._signature_names(declaration), is_class=is_class
             )
             if found:
                 skipped = len(found)
                 while skipped < len(lines) and not lines[skipped].strip():
                     skipped += 1
                 lines, locations = lines[skipped:], locations[skipped:]
-                prefix = _signature_prefix(own_signature)
+                prefix = own_signature if is_class else _signature_prefix(own_signature)
                 signatures = [f"{prefix}{signature}" for signature in found]
                 signature_source = "docstring"
-        elif _is_class_kind(declaration) and self._rendering.class_signature == "mixed":
+        if signature_source == "declaration" and is_class and mixed:
             members = self._rendering.class_members.get(declaration.qualified_name, ())
             parameters = constructor_parameters(declaration, members)
             if parameters is not None:
@@ -167,6 +176,28 @@ class DeclarationRenderer:
             locations = [first] * len(processed)
         return _Prepared(own_signature, signatures, processed, locations)
 
+    def _signature_names(self, declaration: Declaration) -> tuple[str, ...]:
+        """Names a docstring signature line may use: a class also accepts
+        ``__init__`` and its bases, as autodoc does."""
+        name = short_name(declaration.qualified_name)
+        if not _is_class_kind(declaration):
+            return (name,)
+        bases = self._rendering.class_mro.get(declaration.qualified_name, ())
+        return (name, "__init__", *bases)
+
+    def _part_location(self, declaration: Declaration) -> tuple[str, int]:
+        """The docstring location of a class docstring part, following inheritance."""
+        source = self._rendering.docstring_sources.get(declaration.qualified_name)
+        if source is None:
+            return _location(declaration)
+        logger.debug(
+            "Docstring of %s comes from %s:%d",
+            declaration.qualified_name,
+            source.path,
+            source.line,
+        )
+        return str(source.path), source.line
+
     def _docstring_parts(
         self, entry: DocumentationEntry
     ) -> tuple[list[str], list[tuple[str, int]]]:
@@ -183,7 +214,9 @@ class DeclarationRenderer:
             parts = [
                 (
                     part.text,
-                    own_location if part.source is declaration else _location(part.source),
+                    own_location
+                    if part.source is declaration
+                    else self._part_location(part.source),
                 )
                 for part in class_docstring(declaration, members, self._rendering.class_content)
             ]
@@ -245,16 +278,14 @@ class DeclarationRenderer:
         """Append ``Bases: ...`` after the bases went through ``cython-process-bases``."""
         name = declaration.qualified_name
         resolved = self._rendering.class_bases.get(name, ())
-        kinds = {
-            base.name: base.declaration.kind for base in resolved if base.declaration
-        }
+        resolved_names = {base.name for base in resolved if base.declaration}
         bases = process_bases(
             self._rendering.app,
             name,
             self._rendering.event_options,
             [base.name for base in resolved] or ["object"],
         )
-        references = ", ".join(_base_reference(base, kinds) for base in bases)
+        references = ", ".join(_base_reference(base, resolved_names) for base in bases)
         logger.debug("Bases line of %s: %s", name, references)
         source = str(declaration.source_path)
         self._generated.append("", source, declaration.line)
@@ -306,6 +337,14 @@ def append_docstring(
         )
 
 
+def _split_signature_lines(
+    lines: list[str], names: tuple[str, ...], *, is_class: bool
+) -> tuple[str, ...]:
+    """Return the signatures on the leading docstring lines; the lines stay."""
+    found, _ = split_docstring_signatures("\n".join(lines), names, is_class=is_class)
+    return found
+
+
 def _is_class_kind(declaration: Declaration) -> bool:
     return declaration.kind in ("extension_type", "python_class")
 
@@ -326,11 +365,14 @@ def _signature_prefix(signature: str) -> str:
     return f"{keyword} {words[-1]}".strip()
 
 
-def _base_reference(base: str, kinds: Mapping[str, str]) -> str:
-    """Render one base: a Cython role, reST written by a handler, else ``py:class``."""
-    if base in kinds:
-        role = "type" if kinds[base] == "extension_type" else "class"
-        return f":cython:{role}:`{base}`"
+def _base_reference(base: str, resolved: Set[str]) -> str:
+    """Render one base: a Cython link, reST written by a handler, else ``py:class``.
+
+    A Cython base uses ``cython:base``, which links to the class or type when it is
+    documented and shows plain text without a warning when it is not.
+    """
+    if base in resolved:
+        return f":cython:base:`{base}`"
     if "`" in base:
         return base
     return f":py:class:`{base}`"

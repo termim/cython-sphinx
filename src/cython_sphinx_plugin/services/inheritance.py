@@ -308,6 +308,7 @@ def unresolved_base_issue(
         f"Cannot document the members inherited by {class_declaration.qualified_name} "
         f"from {names}: not a Cython class found on the source paths.",
         severity="warning",
+        subject=class_declaration.qualified_name,
     )
 
 

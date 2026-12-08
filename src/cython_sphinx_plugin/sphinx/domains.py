@@ -166,6 +166,8 @@ class CythonObjectDescription(ObjectDescription[str]):
 
 # Object types whose signature may carry constructor parameters.
 _CLASS_TYPES = frozenset({"class", "type"})
+# The role of the Bases line; an undocumented base is not a broken reference.
+_BASE_ROLE = "base"
 
 
 class CythonDomain(Domain):
@@ -177,8 +179,8 @@ class CythonDomain(Domain):
     initial_data: ClassVar[dict[str, Any]] = {"objects": {}}
     object_types = {
         "function": ObjType("Cython function", "func"),
-        "class": ObjType("Python class", "class"),
-        "type": ObjType("Cython extension type", "type"),
+        "class": ObjType("Python class", "class", "base"),
+        "type": ObjType("Cython extension type", "type", "base"),
         "field": ObjType("Cython field", "field"),
     }
     directives = {
@@ -192,6 +194,9 @@ class CythonDomain(Domain):
         "class": XRefRole(),
         "type": XRefRole(),
         "field": XRefRole(),
+        # The Bases line: a class or type that is not documented anywhere is shown
+        # as text without a warning, like autodoc's ``py:class`` outside nitpicky.
+        "base": XRefRole(),
     }
 
     @property
@@ -310,6 +315,12 @@ class CythonDomain(Domain):
 
         if not candidates:
             logger.debug("No Cython target found for %s:%s", typ, target)
+            if typ == _BASE_ROLE:
+                logger.debug(
+                    "Base %r is not documented; showing it as text without a link",
+                    target,
+                )
+                return None
             logger.warning(
                 "Unresolved Cython %s cross-reference to %r.",
                 typ,

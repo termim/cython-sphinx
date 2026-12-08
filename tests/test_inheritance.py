@@ -353,3 +353,219 @@ def test_linearize_terminates_on_a_base_cycle(tmp_path: Path) -> None:
     order = linearize(declarations[0], resolver)
 
     assert [base.name for base in order] == ["sample.B"]
+
+
+# --- Review fixes --------------------------------------------------------------------
+
+
+def test_unresolved_base_warns_only_for_classes_that_are_rendered(document_module) -> None:
+    source = (
+        "class Shown(Exception):\n"
+        '    """Documented."""\n'
+        "\n"
+        "class Hidden(ValueError):\n"
+        "    pass\n"
+        "\n"
+        "class _Private(KeyError):\n"
+        '    """Private but documented."""\n'
+    )
+
+    result = document_module(
+        {"sample.pyx": source}, options=_options(undoc_members=False)
+    )
+
+    issues = _unresolved_base_issues(result)
+    assert [issue.subject for issue in issues] == ["sample.Shown"]
+
+
+def test_bases_of_classes_that_are_not_rendered_are_not_parsed(document_module) -> None:
+    source = (
+        "from geometry cimport Shape\n"
+        "\n"
+        "cdef class _Private(Shape):\n"
+        '    """Private."""\n'
+    )
+
+    result = document_module(
+        {"sample.pyx": source},
+        include_files={"geometry.pxd": GEOMETRY_PXD, "geometry.pyx": GEOMETRY_PYX},
+        options=_options(),
+    )
+
+    # geometry.pxd is read by the cimport itself; geometry.pyx only when the base
+    # module is parsed for its members and docstrings.
+    assert not [path for path in result.source_files if path.name == "geometry.pyx"]
+
+
+def test_autofunction_does_not_parse_base_modules(tmp_path: Path) -> None:
+    files = tmp_path / "cython"
+    include = tmp_path / "include"
+    files.mkdir()
+    include.mkdir()
+    (files / "sample.pyx").write_text(
+        CIRCLE_PYX + "\ndef helper():\n    \"\"\"Help.\"\"\"\n", encoding="utf-8"
+    )
+    (include / "geometry.pxd").write_text(GEOMETRY_PXD, encoding="utf-8")
+    (include / "geometry.pyx").write_text(GEOMETRY_PYX, encoding="utf-8")
+    search_paths = resolve_search_paths(
+        [str(files)], [str(include)], project_root=tmp_path, default_source_dir=files
+    )
+
+    result = document_cython_object("sample.helper", search_paths, object_kind="function")
+
+    assert [entry.declaration.qualified_name for entry in result.entries] == [
+        "sample.helper"
+    ]
+    # geometry.pxd is read by the cimport itself; geometry.pyx only when the base
+    # module is parsed for its members and docstrings.
+    assert not [path for path in result.source_files if path.name == "geometry.pyx"]
+
+
+def test_automethod_finds_an_inherited_method(tmp_path: Path) -> None:
+    files = tmp_path / "cython"
+    files.mkdir()
+    (files / "sample.pyx").write_text(SAME_MODULE_PYX, encoding="utf-8")
+    search_paths = resolve_search_paths(
+        [str(files)], [], project_root=tmp_path, default_source_dir=files
+    )
+
+    result = document_cython_object("sample.B.f", search_paths, object_kind="method")
+
+    entry = _entry(result, "sample.B.f")
+    assert entry.is_target
+    assert entry.inherited_from == "sample.A"
+    assert entry.declaration.docstring == "Base f."
+
+
+def test_automethod_finds_a_method_inherited_from_another_module(
+    document_object,
+) -> None:
+    result = document_object(
+        {"sample.pyx": CIRCLE_PYX},
+        "sample.Circle.area",
+        include_files={"geometry.pxd": GEOMETRY_PXD, "geometry.pyx": GEOMETRY_PYX},
+        object_kind="method",
+    )
+
+    entry = _entry(result, "sample.Circle.area")
+    assert entry.is_target
+    assert entry.inherited_from == "geometry.Shape"
+    assert entry.declaration.docstring == "Return the area."
+
+
+OWN_METHODS_PYX = (
+    "from geometry cimport Shape\n"
+    "\n"
+    "cdef class Circle(Shape):\n"
+    '    """Circle."""\n'
+    "    def own(self):\n"
+    '        """Own."""\n'
+    "    def blank(self):\n"
+    "        pass\n"
+)
+GEOMETRY_WITH_BLANK_PYX = (
+    "cdef class Shape:\n"
+    '    """A shape."""\n'
+    "    def blank(self):\n"
+    '        """Shape blank."""\n'
+)
+
+
+def test_automethod_of_a_documented_own_method_does_not_parse_base_modules(
+    document_object,
+) -> None:
+    result = document_object(
+        {"sample.pyx": OWN_METHODS_PYX},
+        "sample.Circle.own",
+        include_files={"geometry.pxd": GEOMETRY_PXD, "geometry.pyx": GEOMETRY_WITH_BLANK_PYX},
+        object_kind="method",
+    )
+
+    assert _entry(result, "sample.Circle.own").declaration.docstring == "Own."
+    assert not [path for path in result.source_files if path.name == "geometry.pyx"]
+
+
+def test_automethod_of_a_blank_own_method_still_inherits_its_docstring(
+    document_object,
+) -> None:
+    result = document_object(
+        {"sample.pyx": OWN_METHODS_PYX},
+        "sample.Circle.blank",
+        include_files={"geometry.pxd": GEOMETRY_PXD, "geometry.pyx": GEOMETRY_WITH_BLANK_PYX},
+        object_kind="method",
+    )
+
+    entry = _entry(result, "sample.Circle.blank")
+    assert entry.inherited_from is None
+    assert entry.declaration.docstring == "Shape blank."
+
+
+def test_private_class_made_public_by_an_inherited_meta_field_is_rendered(
+    document_module,
+) -> None:
+    source = (
+        "class Base:\n"
+        '    """Base.\n'
+        "\n"
+        '    :meta public:\n'
+        '    """\n'
+        "\n"
+        "class _Hidden(Base):\n"
+        "    pass\n"
+    )
+
+    result = document_module(
+        {"sample.pyx": source}, options=_options(undoc_members=False)
+    )
+
+    hidden = _entry(result, "sample._Hidden")
+    assert not hidden.default_skip
+    assert "Base." in (hidden.declaration.docstring or "")
+
+
+def _count_selections(monkeypatch) -> list[int]:
+    """Count member selection passes.
+
+    The tests using this guard a performance budget, not behaviour: they allow at
+    most the passes needed, so a cheaper implementation still passes, and at least
+    one, so that a counter which no longer sees the calls fails.
+    """
+    from cython_sphinx_plugin.services import cython_documentation_service as service
+
+    calls: list[int] = []
+    original = service._select_module_members
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_select_module_members", counting)
+    return calls
+
+
+def test_module_scope_selects_once_without_private_candidates(
+    document_module, monkeypatch
+) -> None:
+    calls = _count_selections(monkeypatch)
+    source = 'class Base:\n    """Base."""\n\nclass Pub(Base):\n    pass\n'
+
+    document_module({"sample.pyx": source}, options=_options(undoc_members=False))
+
+    # At most one pass for the inheritance scope and one for the documented members.
+    assert 1 <= len(calls) <= 2
+
+
+def test_private_class_inheriting_meta_public_stays_within_selection_budget(
+    document_module, monkeypatch
+) -> None:
+    calls = _count_selections(monkeypatch)
+    source = (
+        'class Base:\n    """Base.\n\n    :meta public:\n    """\n\n'
+        "class _Hidden(Base):\n    pass\n"
+    )
+
+    result = document_module({"sample.pyx": source}, options=_options(undoc_members=False))
+
+    assert not _entry(result, "sample._Hidden").default_skip
+    # The scope is selected again once the private class has its docstring.
+    assert 1 <= len(calls) <= 3

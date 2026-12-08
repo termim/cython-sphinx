@@ -83,24 +83,31 @@ Without `:member-order:`, the order is `autodoc_member_order` when autodoc is lo
 
 The members of a class are rendered inside the class, after the class docstring and the
 directive content, as autodoc does. Their targets keep their fully qualified names. A
-method documented on its own with `cython:automethod` stays at the top level.
+method documented on its own with `cython:automethod` stays at the top level; it may be
+a method the class inherits from a Cython base (`package.shapes.Circle.area`).
 
 ### Bases
 
 `:show-inheritance:` starts each rendered class with a `Bases:` line:
 
-| Base                                                     | Shown as                                    |
-| -------------------------------------------------------- | ------------------------------------------- |
-| Extension type or Python class found on the source paths | `:cython:type:` or `:cython:class:` link    |
-| Any other base, such as `Exception`                      | `:py:class:` reference, by its written name |
-| No base in the class statement                           | `object`                                    |
+| Base                                                     | Shown as                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| Extension type or Python class found on the source paths | `:cython:base:` link; plain text when it is documented nowhere |
+| Any other base, such as `Exception`                      | `:py:class:` reference, by its written name                    |
+| No base in the class statement                           | `object`                                                       |
+
+A base that is found but not documented on any page, such as a private `_Base`, is
+shown as its qualified name without a link and without a warning, like autodoc's
+`:py:class:` references.
 
 The list goes through the `cython-process-bases` event before it is rendered; see
 [Events and Extensions](events.md).
 
 A base is found in the same module, or in the module it was cimported from. That module
 is looked up in the source roots, then in the include directories, and parsed for its
-docstrings and `def` methods; its sources become dependencies of the page.
+docstrings and `def` methods; its sources become dependencies of the page. Bases are
+looked up only for classes that can be rendered: a private class without
+`:private-members:`, for example, causes no parsing.
 
 ### Inherited Members
 
@@ -122,9 +129,11 @@ that were found; other bases have no bases of their own in it. With
 base order.
 
 The members of a base that is not a Cython class on the source paths cannot be read.
-With `:inherited-members:`, such a base produces one warning per class, naming every
-base concerned, unless the option's value excludes it. `object` never warns, and
-without `:inherited-members:` such bases are skipped silently.
+With `:inherited-members:`, such a base produces one warning per rendered class, naming
+every base concerned, unless the option's value excludes it. Classes that are not
+rendered, because of the member rules or a `cython-skip-member` handler, do not warn.
+`object` never warns, and without `:inherited-members:` such bases are skipped
+silently.
 
 ### Docstring Inheritance
 
@@ -132,12 +141,14 @@ A class or member with no docstring, or a blank one, takes the docstring of the 
 member in the first base class, in method resolution order, that documents it. A class
 takes the first documented base's class docstring. Set `cython_inherit_docstrings =
 False` to turn this off; see [Configuration](configuration.md). Markup problems in an
-inherited docstring are reported at its line in the base's source.
+inherited docstring are reported at its line in the base's source. The member rules use
+the inherited docstring, including its `:meta:` fields, so a `_Private` class without a
+docstring is public when its base's docstring has `:meta public:`.
 
 ### Class Signature
 
-The class signature shows the constructor's parameters, without `self` or `cls`:
-`cdef class package.shapes.Box(width, height=1)`.
+The class signature shows the constructor's parameters without the first one (`self`
+or `cls`, typed or not): `cdef class package.shapes.Box(width, height=1)`.
 
 | Class kind     | Constructor, first found     |
 | -------------- | ---------------------------- |
@@ -154,11 +165,11 @@ to `:special-members:`, so a documented constructor is rendered as a member.
 
 `cython:autoclass` takes `:class-doc-from:`; other classes use `cython_class_content`:
 
-| Value   | Docstring                                                    |
-| ------- | ------------------------------------------------------------ |
-| `class` | The class docstring (the default)                            |
-| `init`  | The `__init__` docstring, else `__new__`, else `__cinit__`   |
-| `both`  | The class docstring, a blank line, then the `init` docstring |
+| Value   | Docstring                                                                                    |
+| ------- | -------------------------------------------------------------------------------------------- |
+| `class` | The class docstring (the default)                                                            |
+| `init`  | The `__init__` docstring, else `__new__`, else `__cinit__`; without any, the class docstring |
+| `both`  | The class docstring, a blank line, then the `init` docstring                                 |
 
 `__cinit__` is used only for extension types. `autocython` does not accept
 `:class-doc-from:`, as autodoc's `automodule` does not.
@@ -181,6 +192,13 @@ The rendered signature keeps the declaration's keyword and qualified name:
 `cpdef package.shapes.Shape.area(self) -> double`. Its target does not change. A line
 naming another object, or without parentheses, is left in the docstring. Set
 `cython_docstring_signature = False` to keep docstrings as written.
+
+A class docstring works the same way, as in autodoc: a leading line naming the class,
+`__init__`, or one of its bases, such as the `Box(width, height=1)` line that
+`embedsignature` writes, becomes the class signature in place of the constructor
+parameters, and a `-> None` return annotation is dropped. With
+`cython_class_signature = "separated"` the class shows no signature, and the line stays
+in the docstring.
 
 ## Default Options
 

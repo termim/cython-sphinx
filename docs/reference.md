@@ -105,15 +105,17 @@ the target.
 
 ## `cython` Domain Roles
 
-| Role           | Resolves to               | Example                                        | Details                                 |
-| -------------- | ------------------------- | ---------------------------------------------- | --------------------------------------- |
-| `cython:func`  | `cython:function` targets | `` :cython:func:`package.geometry.distance` `` | [Using autocython](using-autocython.md) |
-| `cython:class` | `cython:class` targets    | `` :cython:class:`package.geometry.Shape` ``   | [Using autocython](using-autocython.md) |
-| `cython:type`  | `cython:type` targets     | `` :cython:type:`package.geometry.Point` ``    | [Using autocython](using-autocython.md) |
-| `cython:field` | `cython:field` targets    | `` :cython:field:`package.geometry.Point.x` `` | [Using autocython](using-autocython.md) |
+| Role           | Resolves to                                                                              | Example                                        | Details                                 |
+| -------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------- |
+| `cython:func`  | `cython:function` targets                                                                | `` :cython:func:`package.geometry.distance` `` | [Using autocython](using-autocython.md) |
+| `cython:class` | `cython:class` targets                                                                   | `` :cython:class:`package.geometry.Shape` ``   | [Using autocython](using-autocython.md) |
+| `cython:type`  | `cython:type` targets                                                                    | `` :cython:type:`package.geometry.Point` ``    | [Using autocython](using-autocython.md) |
+| `cython:field` | `cython:field` targets                                                                   | `` :cython:field:`package.geometry.Point.x` `` | [Using autocython](using-autocython.md) |
+| `cython:base`  | `cython:class` or `cython:type` targets; plain text, without a warning, when none exists | `` :cython:base:`package.geometry.Shape` ``    | [Using autocython](using-autocython.md) |
 
 Use fully qualified names. Unresolved, ambiguous, and duplicate targets produce Sphinx
-warnings; see [Diagnostics](diagnostics.md).
+warnings; see [Diagnostics](diagnostics.md). `cython:base` is the exception: the
+`Bases:` line uses it, and a base documented nowhere is not an error.
 
 ## Events
 

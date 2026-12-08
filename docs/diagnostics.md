@@ -6,28 +6,28 @@
 The extension reports parser and reference problems through Sphinx. Source diagnostics
 include the relevant file and line when Cython provides them.
 
-| Condition                                                                                                                    | Result                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Invalid `cython_source_roots` / `cython_include_dirs` entry                                                                  | Error at `conf.py`; the entry is ignored                              |
-| Invalid `cython_signature_style` value                                                                                       | Error at `conf.py`; the directive emits nothing                       |
-| Unknown key or invalid value in `cython_default_options`                                                                     | Warning at `conf.py`; the key is ignored                              |
-| Invalid `cython_class_signature`, `cython_class_content`, `cython_inherit_docstrings`, or `cython_docstring_signature` value | Warning at `conf.py`; the autodoc value or the default is used        |
-| Invalid `:members:`, `:member-order:`, `:class-doc-from:`, or `:signature-style:` value                                      | Error at the directive; the directive emits nothing                   |
-| Invalid module name, or module not found in any source root                                                                  | Error at the directive                                                |
-| Module found in more than one source root                                                                                    | Error at the directive (ambiguous module)                             |
-| Missing cimported `.pxd`                                                                                                     | Warning; unaffected declarations can still be documented              |
-| Source read or fatal parser failure                                                                                          | Error; the source and diagnostic are reported                         |
-| Cython compiler note                                                                                                         | Informational message with the source location                        |
-| `:members:` name that matches no eligible declaration                                                                        | Warning at the directive                                              |
-| With `:inherited-members:`, a base that is not a Cython class on the source paths                                            | One warning per class at the directive; its members are not inherited |
-| `:members:` given, but no member or module docstring is rendered                                                             | Warning at the directive                                              |
-| Malformed declaration signature                                                                                              | Warning; no target is registered for that declaration                 |
-| Duplicate Cython target                                                                                                      | Warning identifying the duplicate target                              |
-| Unresolved or ambiguous Cython reference                                                                                     | Warning at the reference                                              |
-| reStructuredText error in a docstring                                                                                        | docutils warning at the docstring's source line                       |
-| The same, in a docstring inherited from a base class                                                                         | docutils warning at the line in the base's source                     |
-| The same, after an event handler changed the docstring's line count                                                          | docutils warning at the docstring's first line                        |
-| Exception in an event handler                                                                                                | The build fails with a Sphinx extension error                         |
+| Condition                                                                                                                    | Result                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Invalid `cython_source_roots` / `cython_include_dirs` entry                                                                  | Error at `conf.py`; the entry is ignored                                       |
+| Invalid `cython_signature_style` value                                                                                       | Error at `conf.py`; the directive emits nothing                                |
+| Unknown key or invalid value in `cython_default_options`                                                                     | Warning at `conf.py`; the key is ignored                                       |
+| Invalid `cython_class_signature`, `cython_class_content`, `cython_inherit_docstrings`, or `cython_docstring_signature` value | Warning at `conf.py`; the autodoc value or the default is used                 |
+| Invalid `:members:`, `:member-order:`, `:class-doc-from:`, or `:signature-style:` value                                      | Error at the directive; the directive emits nothing                            |
+| Invalid module name, or module not found in any source root                                                                  | Error at the directive                                                         |
+| Module found in more than one source root                                                                                    | Error at the directive (ambiguous module)                                      |
+| Missing cimported `.pxd`                                                                                                     | Warning; unaffected declarations can still be documented                       |
+| Source read or fatal parser failure                                                                                          | Error; the source and diagnostic are reported                                  |
+| Cython compiler note                                                                                                         | Informational message with the source location                                 |
+| `:members:` name that matches no eligible declaration                                                                        | Warning at the directive                                                       |
+| With `:inherited-members:`, a base that is not a Cython class on the source paths                                            | One warning per rendered class at the directive; its members are not inherited |
+| `:members:` given, but no member or module docstring is rendered                                                             | Warning at the directive                                                       |
+| Malformed declaration signature                                                                                              | Warning; no target is registered for that declaration                          |
+| Duplicate Cython target                                                                                                      | Warning identifying the duplicate target                                       |
+| Unresolved or ambiguous Cython reference                                                                                     | Warning at the reference                                                       |
+| reStructuredText error in a docstring                                                                                        | docutils warning at the docstring's source line                                |
+| The same, in a docstring inherited from a base class                                                                         | docutils warning at the line in the base's source                              |
+| The same, after an event handler changed the docstring's line count                                                          | docutils warning at the docstring's first line                                 |
+| Exception in an event handler                                                                                                | The build fails with a Sphinx extension error                                  |
 
 Warnings fail the build when Sphinx is run with `-W`; see
 [Getting Started](getting-started.md) for the build command.

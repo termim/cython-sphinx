@@ -19,6 +19,9 @@ class ResolutionIssue:
     code: str
     message: str
     severity: IssueSeverity = "error"
+    # The declaration the issue is about; the Sphinx layer reports it only when that
+    # declaration is rendered (event handlers may still skip it).
+    subject: str | None = None
 
 
 @dataclass(frozen=True)

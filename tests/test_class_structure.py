@@ -446,3 +446,219 @@ def test_docstring_signatures_replace_the_declared_signature(make_sphinx_project
     assert "described(self, x: int) -> int" in off_tree["zoo.Base.described"].body
     assert off_tree["zoo.Base.described"].anchor == described.anchor
     assert off_tree["zoo.Base.overloaded"].anchor == overloaded.anchor
+
+
+# --- Review fixes --------------------------------------------------------------------
+
+PRIVATE_BASE_PYX = (
+    "class _Base:\n"
+    '    """Private base."""\n'
+    "\n"
+    "class Pub(_Base):\n"
+    '    """Public class."""\n'
+)
+
+
+def test_bases_line_shows_an_undocumented_base_as_text_without_a_warning(
+    make_sphinx_project,
+) -> None:
+    page = _page(".. autocython:: zoo", "   :members:\n   :show-inheritance:\n")
+    project, result = _build(
+        make_sphinx_project, page, files={"zoo.pyx": PRIVATE_BASE_PYX}
+    )
+    assert_sphinx_success(result)
+
+    html = (project / "_build" / "html-1" / "index.html").read_text(encoding="utf-8")
+    bases = _bases_html(html, _tree(project)["zoo.Pub"].anchor)
+    assert "zoo._Base" in bases
+    assert "href" not in bases
+
+
+def test_unresolved_base_warns_only_for_rendered_classes(make_sphinx_project) -> None:
+    files = {
+        "zoo.pyx": (
+            "class Shown(Exception):\n"
+            '    """Documented."""\n'
+            "\n"
+            "class Hidden(ValueError):\n"
+            "    pass\n"
+            "\n"
+            "class _Private(KeyError):\n"
+            '    """Private but documented."""\n'
+            "\n"
+            "class Skipped(TypeError):\n"
+            '    """Skipped by a handler."""\n'
+        )
+    }
+    conf = (
+        "def _skip(app, what, name, obj, skip, options):\n"
+        "    return True if name == 'Skipped' else None\n"
+        "\n"
+        "def setup(app):\n"
+        "    app.connect('cython-skip-member', _skip)\n"
+    )
+    page = _page(".. autocython:: zoo", "   :members:\n   :inherited-members:\n")
+    _, result = _build(
+        make_sphinx_project, page, files=files, conf_extra=conf, warning_is_error=False
+    )
+
+    warnings = _warnings(result, "Cannot document the members inherited")
+    assert len(warnings) == 1, _output(result)
+    assert "zoo.Shown" in warnings[0]
+
+
+BOX_PYX = (
+    "cdef class Box:\n"
+    '    """Box(width, height=1)\n'
+    "\n"
+    '    A box."""\n'
+    "    def __init__(self, w, h):\n"
+    "        pass\n"
+)
+
+
+def test_class_docstring_signature_replaces_the_constructor_parameters(
+    make_sphinx_project,
+) -> None:
+    project, result = _build(
+        make_sphinx_project,
+        _page(".. cython:autoclass:: zoo.Box"),
+        files={"zoo.pyx": BOX_PYX},
+    )
+    assert_sphinx_success(result)
+
+    box = _tree(project)["zoo.Box"]
+    assert box.signatures == ["cdef class zoo.Box(width, height=1)"]
+    # The body text includes the signature; the docstring line itself is gone.
+    assert box.body.count("Box(width") == 1
+    assert "A box." in box.body
+
+
+def test_separated_class_signature_keeps_the_class_docstring_signature_line(
+    make_sphinx_project,
+) -> None:
+    project, result = _build(
+        make_sphinx_project,
+        _page(".. cython:autoclass:: zoo.Box"),
+        files={"zoo.pyx": BOX_PYX},
+        conf_extra="cython_class_signature = 'separated'\n",
+    )
+    assert_sphinx_success(result)
+
+    box = _tree(project)["zoo.Box"]
+    assert box.signatures == ["cdef class zoo.Box"]
+    assert "Box(width, height=1)" in box.body
+
+
+def test_markup_error_in_an_inherited_constructor_docstring_is_located_in_the_base(
+    make_sphinx_project,
+) -> None:
+    files = {
+        "circle.pyx": (
+            "from geometry cimport Shape\n"
+            "\n"
+            "cdef class Circle(Shape):\n"
+            '    """Circle."""\n'
+            "    def __init__(self):\n"
+            "        pass\n"
+        )
+    }
+    include = {
+        "geometry.pxd": "cdef class Shape:\n    pass\n",
+        "geometry.pyx": (
+            "cdef class Shape:\n"
+            '    """Shape."""\n'
+            "\n"
+            "    def __init__(self):\n"
+            '        """Bad `markup."""\n'
+        ),
+    }
+    page = _page(".. cython:autoclass:: circle.Circle", "   :class-doc-from: init\n")
+    project, result = _build(
+        make_sphinx_project,
+        page,
+        files=files,
+        include_files=include,
+        warning_is_error=False,
+    )
+
+    warnings = _warnings(result, "start-string without end-string")
+    assert warnings, _output(result)
+    expected = f"{(project / 'include' / 'geometry.pyx').resolve()}:5"
+    assert all(expected in line for line in warnings), warnings
+
+
+def test_automethod_documents_an_inherited_method(make_sphinx_project) -> None:
+    project, result = _build(
+        make_sphinx_project, _page(".. cython:automethod:: zoo.Derived.described")
+    )
+    assert_sphinx_success(result)
+
+    assert "Described." in _tree(project)["zoo.Derived.described"].body
+
+
+def test_undocumented_base_warns_in_nitpicky_mode_like_py_class(make_sphinx_project) -> None:
+    page = _page(".. autocython:: zoo", "   :members:\n   :show-inheritance:\n")
+    _, result = _build(
+        make_sphinx_project,
+        page,
+        files={"zoo.pyx": PRIVATE_BASE_PYX},
+        conf_extra="nitpicky = True\n",
+        warning_is_error=False,
+    )
+
+    warnings = _warnings(result, "zoo._Base")
+    assert len(warnings) == 1, _output(result)
+    assert "cython:base" in warnings[0]
+
+
+def test_bases_line_links_a_documented_base_in_a_myst_page(make_sphinx_project) -> None:
+    pytest.importorskip("myst_parser")
+    page = "# API\n\n```{autocython} zoo\n:members: Base, Derived\n:show-inheritance:\n```\n"
+    project, result = _build(
+        make_sphinx_project, page, page_name="index.md", extensions=["myst_parser"]
+    )
+    assert_sphinx_success(result)
+
+    tree = _tree(project)
+    html = (project / "_build" / "html-1" / "index.html").read_text(encoding="utf-8")
+    derived = _bases_html(html, tree["zoo.Derived"].anchor)
+    assert f'class="reference internal" href="#{tree["zoo.Base"].anchor}"' in derived
+
+
+def test_class_doc_from_both_locates_an_inherited_constructor_docstring_in_the_base(
+    make_sphinx_project,
+) -> None:
+    files = {
+        "circle.pyx": (
+            "from geometry cimport Shape\n"
+            "\n"
+            "cdef class Circle(Shape):\n"
+            '    """Circle."""\n'
+            "    def __init__(self):\n"
+            "        pass\n"
+        )
+    }
+    include = {
+        "geometry.pxd": "cdef class Shape:\n    pass\n",
+        "geometry.pyx": (
+            "cdef class Shape:\n"
+            '    """Shape."""\n'
+            "\n"
+            "    def __init__(self):\n"
+            '        """Bad `markup."""\n'
+        ),
+    }
+    page = _page(".. cython:autoclass:: circle.Circle", "   :class-doc-from: both\n")
+    project, result = _build(
+        make_sphinx_project,
+        page,
+        files=files,
+        include_files=include,
+        warning_is_error=False,
+    )
+
+    warnings = _warnings(result, "start-string without end-string")
+    assert warnings, _output(result)
+    expected = f"{(project / 'include' / 'geometry.pyx').resolve()}:5"
+    assert all(expected in line for line in warnings), warnings

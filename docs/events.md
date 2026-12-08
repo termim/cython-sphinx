@@ -53,9 +53,9 @@ def setup(app):
   rendered, once per signature line.
 - `bases` is a list of strings: the qualified name of each base found as a Cython
   class, the written name of any other base, or `["object"]` for a class without bases.
-  Each entry is rendered as a Cython link when it names a base that was found, as is
-  when it contains reStructuredText (a backquote), and otherwise as a `:py:class:`
-  reference.
+  Each entry is rendered as a `:cython:base:` reference when it names a base that was
+  found (a link when that base is documented, else plain text), as is when it contains
+  reStructuredText (a backquote), and otherwise as a `:py:class:` reference.
 
 | Declaration                    | `what`      |
 | ------------------------------ | ----------- |
