@@ -43,6 +43,13 @@ def register_config(app: Sphinx) -> None:
         types=(str,),
         description="Display qualified or shortened Cython declaration names.",
     )
+    app.add_config_value(
+        "cython_autodoc_events",
+        True,
+        "env",
+        types=(bool,),
+        description="Also emit autodoc-process-docstring and autodoc-skip-member.",
+    )
 
 
 def get_source_search_paths(app: Sphinx) -> SourceSearchPaths:

@@ -346,6 +346,24 @@ def register_domain(app: Sphinx) -> None:
     """Register the Cython object domain with Sphinx."""
     logger.debug("Registering the Cython domain")
     app.add_domain(CythonDomain)
+    app.connect("object-description-transform", filter_meta_fields)
+
+
+def filter_meta_fields(
+    app: Sphinx, domain: str, objtype: str, content: nodes.Element
+) -> None:
+    """Remove ``:meta ...:`` docstring fields, as the Python domain does for ``py``."""
+    if domain != CythonDomain.name:
+        return
+    for node in content:
+        if not isinstance(node, nodes.field_list):
+            continue
+        # Removing items while iterating needs reversed().
+        for field in reversed(node.children):
+            field_name = field[0].astext().strip()
+            if field_name == "meta" or field_name.startswith("meta "):
+                logger.debug("Removing the %r field from a Cython %s", field_name, objtype)
+                node.remove(field)
 
 
 def _qualified_name(signature: str, object_type: str) -> str:

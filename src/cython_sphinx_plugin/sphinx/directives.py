@@ -22,8 +22,10 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     MemberOptions,
     MemberSelection,
     ObjectKind,
+    count_declarations,
     document_cython_module,
     document_cython_object,
+    rendered_entries,
 )
 from cython_sphinx_plugin.services.source_resolver import (
     ResolutionIssue,
@@ -32,6 +34,13 @@ from cython_sphinx_plugin.services.source_resolver import (
 from cython_sphinx_plugin.sphinx.config import (
     SIGNATURE_STYLES,
     get_source_search_paths,
+)
+from cython_sphinx_plugin.sphinx.events import (
+    CythonEventOptions,
+    decide_skip,
+    event_what,
+    process_docstring,
+    process_signature,
 )
 
 logger = logging.getLogger(__name__)
@@ -94,6 +103,8 @@ class _ParserBackedDirective(SphinxDirective):
     final_argument_whitespace = False
     # What the argument names, for log messages ("module", "class", ...).
     subject = "module"
+    # Whether the module docstring is rendered before the declarations.
+    renders_module_docstring: ClassVar[bool] = False
 
     def _document(
         self, subject_name: str, search_paths: SourceSearchPaths
@@ -101,9 +112,14 @@ class _ParserBackedDirective(SphinxDirective):
         """Return the declarations this directive renders."""
         raise NotImplementedError
 
-    def _warn_if_empty(self, result: CythonDocumentation, location: str) -> bool:
+    def _warn_if_empty(
+        self,
+        result: CythonDocumentation,
+        rendered: StringList,
+        location: str,
+    ) -> bool:
         """Warn when nothing is rendered without another explanation; True if empty."""
-        if result.declarations:
+        if rendered:
             return False
         explained = result.unmatched_members or any(
             issue.severity == "error" for issue in result.issues
@@ -161,19 +177,27 @@ class _ParserBackedDirective(SphinxDirective):
             self._log_issue(issue, location)
 
         self._log_unmatched_members(result, location)
+        if result.sources is None:
+            return []
+
+        options = CythonEventOptions(self.options)
+        kept = rendered_entries(
+            result.entries, lambda entry: decide_skip(app, entry, options)
+        )
+        declarations = tuple(entry.declaration for entry in kept)
         logger.debug(
             "Cython %s %s emitted object counts: %s",
             self.subject,
             subject_name,
-            dict(result.emitted_counts),
+            dict(count_declarations(declarations)),
         )
-        if result.sources is None:
+        generated = StringList()
+        if self.renders_module_docstring:
+            self._module_docstring_rst(app, result, options, generated)
+        self._declaration_rst(app, declarations, signature_style, options, generated)
+        if self._warn_if_empty(result, generated, location):
             return []
 
-        if self._warn_if_empty(result, location):
-            return []
-
-        generated = self._declaration_rst(result.declarations, signature_style)
         container = nodes.container()
         document = self.state.document
         container.document = document
@@ -240,13 +264,47 @@ class _ParserBackedDirective(SphinxDirective):
                 location=location,
             )
 
+    def _module_docstring_rst(
+        self,
+        app: Sphinx,
+        result: CythonDocumentation,
+        options: CythonEventOptions,
+        generated: StringList,
+    ) -> None:
+        """Append the processed module docstring as plain body content."""
+        lines = _docstring_lines(result.module_docstring)
+        lines = process_docstring(app, "module", result.module_name, options, lines)
+        if not any(line.strip() for line in lines):
+            logger.debug("No module docstring rendered for %s", result.module_name)
+            return
+        path = result.module_docstring_path or (
+            result.sources.pyx_path or result.sources.pxd_path if result.sources else None
+        )
+        source = str(path) if path is not None else self.get_location()
+        first_line = (result.module_docstring_line or 1) - 1
+        original_count = len(_docstring_lines(result.module_docstring))
+        _append_docstring(
+            generated, lines, source, first_line, original_count, indent=""
+        )
+        generated.append("", source, first_line)
+        logger.debug(
+            "Rendered the module docstring of %s from %s:%d (%d lines)",
+            result.module_name,
+            source,
+            first_line + 1,
+            len(lines),
+        )
+
     def _declaration_rst(
         self,
+        app: Sphinx,
         declarations: tuple[Declaration, ...],
         signature_style: str,
-    ) -> StringList:
-        generated = StringList()
+        options: CythonEventOptions,
+        generated: StringList,
+    ) -> None:
         for declaration in declarations:
+            what = event_what(declaration)
             try:
                 signature = _qualified_signature(declaration)
             except ValueError as error:
@@ -257,6 +315,9 @@ class _ParserBackedDirective(SphinxDirective):
                     location=f"{declaration.source_path}:{declaration.line}",
                 )
                 continue
+            signature = process_signature(
+                app, what, declaration.qualified_name, options, signature
+            )
 
             source = str(declaration.source_path)
             generated.append(
@@ -276,16 +337,66 @@ class _ParserBackedDirective(SphinxDirective):
                     display_name,
                     declaration.qualified_name,
                 )
-            if declaration.docstring:
+            original = _docstring_lines(declaration.docstring)
+            lines = process_docstring(
+                app, what, declaration.qualified_name, options, list(original)
+            )
+            if lines:
                 generated.append("", source, declaration.line)
-                for offset, line in enumerate(declaration.docstring.splitlines()):
-                    generated.append(
-                        f"   {line}" if line else "",
-                        source,
-                        declaration.line + offset,
-                    )
+                _append_docstring(
+                    generated,
+                    lines,
+                    source,
+                    declaration.line,
+                    len(original),
+                    indent="   ",
+                )
             generated.append("", source, declaration.line)
-        return generated
+
+
+def _docstring_lines(docstring: str | None) -> list[str]:
+    """Split a docstring into lines and remove its indentation, as autodoc does.
+
+    Unlike ``inspect.cleandoc``, no line is dropped, so line offsets keep pointing at
+    the source.
+    """
+    if not docstring:
+        return []
+    lines = docstring.expandtabs(8).splitlines()
+    indents = [len(line) - len(line.lstrip()) for line in lines[1:] if line.strip()]
+    margin = min(indents, default=0)
+    return [lines[0].lstrip(), *(line[margin:].rstrip() for line in lines[1:])]
+
+
+def _append_docstring(
+    generated: StringList,
+    lines: list[str],
+    source: str,
+    first_line: int,
+    original_count: int,
+    *,
+    indent: str,
+) -> None:
+    """Append docstring ``lines`` located at their source lines when possible.
+
+    When event handlers changed the number of lines, offsets no longer match the
+    source, so every line is reported at the docstring's first line.
+    """
+    mapped = len(lines) == original_count
+    if not mapped:
+        logger.debug(
+            "Docstring line count changed (%d -> %d); reporting %s lines at %d",
+            original_count,
+            len(lines),
+            source,
+            first_line + 1,
+        )
+    for offset, line in enumerate(lines):
+        generated.append(
+            f"{indent}{line}" if line else "",
+            source,
+            first_line + offset if mapped else first_line,
+        )
 
 
 @contextmanager
@@ -339,7 +450,9 @@ def _parse_rst_into(
 
 
 class AutoCython(_ParserBackedDirective):
-    """Render a Cython module's declarations through the Cython domain."""
+    """Render a Cython module's docstring and declarations through the Cython domain."""
+
+    renders_module_docstring = True
 
     option_spec: ClassVar[OptionSpec] = {
         "members": _members_option,
@@ -347,6 +460,18 @@ class AutoCython(_ParserBackedDirective):
         "extern-members": directives.flag,
         "signature-style": _signature_style_option,
     }
+
+    def _warn_if_empty(
+        self,
+        result: CythonDocumentation,
+        rendered: StringList,
+        location: str,
+    ) -> bool:
+        if not rendered and "members" not in self.options:
+            # Nothing but the module docstring was requested, as with automodule.
+            logger.debug("Nothing to render for %s without :members:", result.module_name)
+            return True
+        return super()._warn_if_empty(result, rendered, location)
 
     def _document(
         self, subject_name: str, search_paths: SourceSearchPaths
@@ -422,13 +547,18 @@ class _AutoCythonObject(_ParserBackedDirective):
         )
         return result
 
-    def _warn_if_empty(self, result: CythonDocumentation, location: str) -> bool:
-        if not result.declarations and any(
+    def _warn_if_empty(
+        self,
+        result: CythonDocumentation,
+        rendered: StringList,
+        location: str,
+    ) -> bool:
+        if not rendered and any(
             isinstance(issue, ResolutionIssue) and issue.code in _OBJECT_ISSUE_CODES
             for issue in result.issues
         ):
             return True
-        return super()._warn_if_empty(result, location)
+        return super()._warn_if_empty(result, rendered, location)
 
 
 class AutoCythonClass(_AutoCythonObject):

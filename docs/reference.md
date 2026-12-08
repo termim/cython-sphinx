@@ -89,6 +89,7 @@ page.
 | `cython_source_roots`    | List or tuple of paths | Empty (the Sphinx source directory is searched) | Existing directories; relative paths start at the configuration directory | [Configuration](configuration.md) |
 | `cython_include_dirs`    | List or tuple of paths | Empty                                           | Existing directories used to resolve `cimport`                            | [Configuration](configuration.md) |
 | `cython_signature_style` | String                 | `qualified`                                     | `qualified` or `short`                                                    | [Configuration](configuration.md) |
+| `cython_autodoc_events`  | Boolean                | `True`                                          | `True` also emits `autodoc-process-docstring` and `autodoc-skip-member`   | [Configuration](configuration.md) |
 
 ## See Also
 

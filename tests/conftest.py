@@ -138,6 +138,8 @@ def make_sphinx_project(tmp_path: Path):
         pages: Mapping[str, str] | None = None,
         cython_signature_style: str | None = None,
         extensions: Sequence[str] = (),
+        conf_extra: str = "",
+        load_autodoc: bool = True,
     ) -> Path:
         project = tmp_path / "sphinx-project"
         docs = project / "docs"
@@ -157,12 +159,13 @@ def make_sphinx_project(tmp_path: Path):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
 
+        autodoc = ["sphinx.ext.autodoc"] if load_autodoc else []
         conf = f"""\
 import sys
 
 sys.path.insert(0, {str(python_root)!r})
 
-extensions = ["sphinx.ext.autodoc", "cython_sphinx_plugin", *{list(extensions)!r}]
+extensions = [*{autodoc!r}, "cython_sphinx_plugin", *{list(extensions)!r}]
 project = "Cython Sphinx test"
 root_doc = "index"
 cython_source_roots = [{str(cython_root)!r}]
@@ -171,6 +174,8 @@ html_static_path = []
 """
         if cython_signature_style is not None:
             conf += f"cython_signature_style = {cython_signature_style!r}\n"
+        if conf_extra:
+            conf += "\n" + conf_extra.rstrip("\n") + "\n"
         (project / "conf.py").write_text(conf, encoding="utf-8")
         page_sources = pages or {"index.rst": "Test project\n============\n"}
         for relative_path, content in page_sources.items():
