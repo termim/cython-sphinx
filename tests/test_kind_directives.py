@@ -9,6 +9,7 @@ from pathlib import Path
 from support import (
     assert_sphinx_success,
     build_sphinx,
+    cython_reference_types,
     cython_signatures,
     read_inventory,
 )
@@ -252,3 +253,52 @@ def test_short_signature_style_option(make_sphinx_project) -> None:
     assert_sphinx_success(result)
 
     assert cython_signatures(_html(project)) == ["double Point.x"]
+
+
+def test_autoexception_documents_a_cdef_class_exception(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files={"errs.pyx": 'cdef class CError(Exception):\n    """C error."""\n'},
+        pages={"index.rst": "API\n===\n\n.. cython:autoexception:: errs.CError\n"},
+    )
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+
+    assert _inventory(project)["errs.CError"] == "cython:exception"
+    assert cython_signatures(_html(project)) == ["cdef class errs.CError"]
+
+
+def test_short_type_reference_prefers_an_extension_type(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files={
+            "a.pyx": 'cdef class Point:\n    """A point."""\n',
+            "b.pxd": "#: A point.\ncdef struct Point:\n    int x\n",
+        },
+        pages={
+            "index.rst": (
+                "API\n===\n\n"
+                ".. autocython:: a\n   :members:\n\n"
+                ".. autocython:: b\n   :members:\n\n"
+                "See :cython:type:`Point`.\n"
+            )
+        },
+    )
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+
+    assert cython_reference_types(_html(project)) == {"type"}
+
+
+def test_data_role_links_to_an_anonymous_enum_value(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files={"c.pxd": "cdef enum:\n    LIMIT = 8  #: Limit.\n"},
+        pages={
+            "index.rst": (
+                "API\n===\n\n.. autocython:: c\n   :members:\n\n"
+                "See :cython:data:`c.LIMIT`.\n"
+            )
+        },
+    )
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+
+    assert "enumerator" in cython_reference_types(_html(project))

@@ -162,15 +162,76 @@ def test_automodule_is_an_alias_of_autocython(make_sphinx_project) -> None:
     )
 
 
-def test_documenting_a_module_twice_warns_about_the_duplicate_module(
-    make_sphinx_project,
-) -> None:
-    project = _project(
-        make_sphinx_project, "API\n===\n\n.. autocython:: mod\n\n.. autocython:: mod\n"
+def test_a_module_documented_twice_on_one_page_has_one_target(make_sphinx_project) -> None:
+    # The first module directive owns the target; a later autocython only fills in
+    # module-index fields the first left empty.
+    page = (
+        "API\n===\n\n"
+        ".. cython:module:: mod\n"
+        "   :platform: Linux\n\n"
+        ".. autocython:: mod\n"
+        "   :members:\n"
+        "   :synopsis: Demo module.\n"
     )
+    project = _project(make_sphinx_project, page)
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+
+    assert "Duplicate" not in _output(result)
+    assert _inventory(project)["mod"] == "cython:module"
+    assert len(re.findall(r'id="cython-module-', _read(project, "index.html"))) == 1
+    index = _read(project, "cython-modindex.html")
+    assert "Demo module." in index
+    assert "Linux" in index
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_module_split_across_pages_builds_cleanly(make_sphinx_project, workers) -> None:
+    project = make_sphinx_project(
+        cython_files={"mod.pyx": MOD_PYX + '\ndef g():\n    """G."""\n'},
+        pages={
+            "index.rst": (
+                "API\n===\n\n.. toctree::\n\n   a\n\n"
+                ".. autocython:: mod\n   :members: g\n   :synopsis: Line one.\n"
+            ),
+            "a.rst": "A\n=\n\n.. autocython:: mod\n   :members: f\n",
+        },
+    )
+    result = build_sphinx(project, workers=workers, output_name=f"split-{workers}")
+    assert_sphinx_success(result)
+
+    assert "Duplicate" not in _output(result)
+    inventory = _inventory(project, f"split-{workers}")
+    assert inventory["mod"] == "cython:module"
+    assert inventory["mod.f"] == "cython:function"
+    assert inventory["mod.g"] == "cython:function"
+    assert "Line one." in _read(project, "cython-modindex.html", f"split-{workers}")
+
+
+def test_a_hand_written_module_wins_over_an_automatic_one(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files=MOD,
+        pages={
+            "index.rst": "API\n===\n\n.. toctree::\n\n   b\n\n.. autocython:: mod\n",
+            "b.rst": "B\n=\n\n.. cython:module:: mod\n   :synopsis: From b.\n",
+        },
+    )
+    result = build_sphinx(project)
+    assert_sphinx_success(result)
+
+    assert "Duplicate" not in _output(result)
+    index = _read(project, "cython-modindex.html")
+    assert "From b." in index
+    assert 'href="b.html#cython-module-' in index
+
+
+def test_two_hand_written_module_directives_warn(make_sphinx_project) -> None:
+    page = "API\n===\n\n.. cython:module:: mod\n\n.. cython:module:: mod\n"
+    project = _project(make_sphinx_project, page)
     result = build_sphinx(project, warning_is_error=False)
 
     assert "Duplicate Cython target mod (module)" in _output(result)
+    assert "Duplicate ID" not in _output(result)
 
 
 def test_parallel_build_merges_module_targets(make_sphinx_project) -> None:

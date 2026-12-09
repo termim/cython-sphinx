@@ -504,6 +504,23 @@ def test_new_object_kinds_report_a_mismatch(
     assert f"(found: {found})" in result.issues[0].message
 
 
+@pytest.mark.parametrize(
+    ("target", "object_kind", "phrase"),
+    [
+        ("mod.Plain", "exception", "is not an exception"),
+        ("mod.Ext.dp", "attribute", "is not an attribute"),
+        ("mod.f", "data", "is not a data"),
+        ("mod.f", "class", "is not a class"),
+    ],
+)
+def test_mismatch_message_uses_the_right_article(
+    document_object, target: str, object_kind: str, phrase: str
+) -> None:
+    result = document_object(KINDS, target, object_kind=object_kind)
+
+    assert phrase in result.issues[0].message
+
+
 def test_exception_target_adds_its_members(document_object) -> None:
     result = document_object(
         KINDS,

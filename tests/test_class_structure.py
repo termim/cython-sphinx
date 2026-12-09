@@ -282,12 +282,22 @@ def test_inherited_members_render_under_the_subclass(make_sphinx_project) -> Non
 
 
 def test_unresolved_base_warns_once_with_inherited_members(make_sphinx_project) -> None:
+    # A builtin base such as Exception has no Cython members and never warns.
+    files = {
+        "zoo.pyx": (
+            "import collections\n"
+            "\n"
+            "class Plain(collections.OrderedDict, Exception):\n"
+            '    """Plain."""\n'
+        )
+    }
     page = _page(".. autocython:: zoo", "   :members: Plain\n   :inherited-members:\n")
-    _, result = _build(make_sphinx_project, page, warning_is_error=False)
+    _, result = _build(make_sphinx_project, page, files=files, warning_is_error=False)
 
     warnings = _warnings(result, "zoo.Plain")
     assert len(warnings) == 1, _output(result)
-    assert "Exception" in warnings[0]
+    assert "collections.OrderedDict" in warnings[0]
+    assert "Exception" not in warnings[0]
     assert "index.rst" in warnings[0]
 
 
@@ -477,16 +487,18 @@ def test_bases_line_shows_an_undocumented_base_as_text_without_a_warning(
 def test_unresolved_base_warns_only_for_rendered_classes(make_sphinx_project) -> None:
     files = {
         "zoo.pyx": (
-            "class Shown(Exception):\n"
+            "import collections\n"
+            "\n"
+            "class Shown(collections.OrderedDict):\n"
             '    """Documented."""\n'
             "\n"
-            "class Hidden(ValueError):\n"
+            "class Hidden(collections.Counter):\n"
             "    pass\n"
             "\n"
-            "class _Private(KeyError):\n"
+            "class _Private(collections.deque):\n"
             '    """Private but documented."""\n'
             "\n"
-            "class Skipped(TypeError):\n"
+            "class Skipped(collections.ChainMap):\n"
             '    """Skipped by a handler."""\n'
         )
     }

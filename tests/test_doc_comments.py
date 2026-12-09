@@ -79,6 +79,24 @@ def test_untokenizable_source_falls_back_to_line_scanning(tmp_path: Path) -> Non
     assert comment.line == 1
 
 
+def test_line_fallback_ignores_markers_in_comments_and_strings(tmp_path: Path) -> None:
+    source = (
+        "cdef int x  # note #: not doc\n"
+        "cdef char* s = 'a #: b'\n"
+        'doc = """\n'
+        "#: inside a string\n"
+        '"""\n'
+        "cdef int y\n"
+        'x = """unterminated\n'
+    )
+    comments = _read(tmp_path, source)
+
+    assert comments.for_line(1) is None
+    assert comments.for_line(2) is None
+    assert comments.for_line(5) is None
+    assert comments.for_line(6) is None
+
+
 def test_unreadable_file_has_no_comments(tmp_path: Path) -> None:
     comments = read_doc_comments(tmp_path / "missing.pxd")
 

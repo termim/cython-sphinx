@@ -451,8 +451,8 @@ def test_cdef_class_properties(document_module) -> None:
     assert dp.member_parent == "mod.Ext"
     assert dp.signature == "property dp: int"
     assert dp.docstring == "dp doc"
-    # Cython locates a decorated method at its decorator, as for functions.
-    assert dp.line == 5
+    # A decorated method is located at its ``def``, where its docstring follows.
+    assert dp.line == 6
     legacy = declarations["mod.Ext.legacy"]
     assert legacy.kind == "property"
     assert legacy.signature == "property legacy"
@@ -580,9 +580,242 @@ def test_python_class_derived_from_a_cimported_exception_type(document_module) -
     assert _by_name(result)["mod.PyError"].kind == "exception"
 
 
-def test_cdef_class_derived_from_exception_stays_an_extension_type(document_module) -> None:
+def test_cdef_class_derived_from_exception_is_an_exception(document_module) -> None:
+    # autodoc documents every BaseException subclass as an exception, compiled or not.
     result = _document(
-        document_module, {"mod.pyx": "cdef class CError(Exception):\n    pass\n"}
+        document_module,
+        {
+            "mod.pyx": (
+                "cdef class CError(Exception):\n"
+                "    pass\n"
+                "\n"
+                "cdef class SubError(CError):\n"
+                "    pass\n"
+                "\n"
+                "cdef class Plain:\n"
+                "    pass\n"
+            )
+        },
     )
 
-    assert _by_name(result)["mod.CError"].kind == "extension_type"
+    declarations = _by_name(result)
+    assert declarations["mod.CError"].kind == "exception"
+    assert declarations["mod.CError"].signature == "cdef class CError"
+    assert declarations["mod.SubError"].kind == "exception"
+    assert declarations["mod.Plain"].kind == "extension_type"
+
+
+def test_exception_bases_are_resolved_through_module_names(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pyx": (
+                "import builtins as b\n"
+                "\n"
+                "class Outer:\n"
+                "    class Err(Exception):\n"
+                "        pass\n"
+                "\n"
+                "class Nested(Outer.Err):\n"
+                "    pass\n"
+                "\n"
+                "Alias = KeyError\n"
+                "\n"
+                "class Aliased(Alias):\n"
+                "    pass\n"
+                "\n"
+                "class FromModule(b.KeyError):\n"
+                "    pass\n"
+                "\n"
+                "class Warning:\n"
+                "    pass\n"
+                "\n"
+                "class Shadowed(Warning):\n"
+                "    pass\n"
+            )
+        },
+    )
+
+    declarations = _by_name(result)
+    assert declarations["mod.Nested"].kind == "exception"
+    assert declarations["mod.Aliased"].kind == "exception"
+    assert declarations["mod.FromModule"].kind == "exception"
+    # A module class named like a builtin exception is not that exception.
+    assert declarations["mod.Warning"].kind == "python_class"
+    assert declarations["mod.Shadowed"].kind == "python_class"
+
+
+# --- Review fixes -------------------------------------------------------------
+
+
+def test_declarations_on_one_line_keep_their_source_order(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pxd": (
+                "cdef enum E:\n"
+                "    ZED, ALPHA, MID\n"
+                "\n"
+                "cdef struct S:\n"
+                "    int zz, aa\n"
+                "\n"
+                "cdef int b, a\n"
+            )
+        },
+    )
+
+    names = [item.qualified_name for item in result.declarations]
+    assert names == [
+        "mod.E",
+        "mod.E.ZED",
+        "mod.E.ALPHA",
+        "mod.E.MID",
+        "mod.S",
+        "mod.S.zz",
+        "mod.S.aa",
+        "mod.b",
+        "mod.a",
+    ]
+    values = {item.qualified_name: item.signature for item in result.declarations}
+    assert values["mod.E.ZED"] == "ZED = 0"
+    assert values["mod.E.MID"] == "MID = 2"
+
+
+def test_unusual_property_accessors(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pyx": (
+                "from functools import cached_property as cp\n"
+                "\n"
+                "class P:\n"
+                "    @property\n"
+                "    def a(self):\n"
+                '        """A."""\n'
+                "        return 1\n"
+                "\n"
+                "    @a.getter\n"
+                "    def a(self):\n"
+                "        return 2\n"
+                "\n"
+                "    @a.setter\n"
+                "    def b(self, value):\n"
+                "        pass\n"
+                "\n"
+                "    @cp\n"
+                "    def c(self):\n"
+                '        """C."""\n'
+                "        return 3\n"
+            )
+        },
+    )
+
+    kinds = [
+        (item.qualified_name, item.kind)
+        for item in result.declarations
+        if item.member_parent == "mod.P"
+    ]
+    assert kinds == [
+        ("mod.P.a", "property"),
+        ("mod.P.b", "property"),
+        ("mod.P.c", "property"),
+    ]
+
+
+def test_decorated_def_is_located_at_its_def_line(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pyx": (
+                "class P:\n"
+                "    @property\n"
+                "    def a(self):\n"
+                '        """A."""\n'
+                "        return 1\n"
+                "\n"
+                "    @staticmethod\n"
+                "    @other(\n"
+                "        1)\n"
+                "    def s():\n"
+                '        """S."""\n'
+                "\n"
+                "cdef class C:\n"
+                "    @property\n"
+                "    def x(self):\n"
+                '        """X."""\n'
+                "        return 1\n"
+            )
+        },
+    )
+
+    declarations = _by_name(result)
+    assert declarations["mod.P.a"].line == 3
+    assert declarations["mod.P.s"].line == 10
+    assert declarations["mod.C.x"].line == 15
+
+
+def test_members_of_a_dropped_pyx_only_class_are_dropped(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pxd": "cdef class Kept:\n    pass\n",
+            "mod.pyx": (
+                "cdef class Kept:\n"
+                "    @property\n"
+                "    def kept(self):\n"
+                '        """Kept."""\n'
+                "        return 1\n"
+                "\n"
+                "cdef class Hidden:\n"
+                "    @property\n"
+                "    def prop(self):\n"
+                '        """Prop."""\n'
+                "        return 1\n"
+                "\n"
+                "    def meth(self):\n"
+                '        """Meth."""\n'
+            ),
+        },
+    )
+
+    names = set(_by_name(result))
+    assert "mod.Kept.kept" in names
+    assert not {"mod.Hidden", "mod.Hidden.prop", "mod.Hidden.meth"} & names
+
+
+def test_pxd_doc_comment_keeps_its_location_after_the_pyx_merge(tmp_path: Path) -> None:
+    # No C kind with a doc comment has a .pyx implementation yet; guard the merge rule.
+    from dataclasses import replace
+
+    from cython_sphinx_plugin.cython_core.parser import _merge_implementation_declarations
+
+    pxd, pyx = tmp_path / "mod.pxd", tmp_path / "mod.pyx"
+    api = Declaration(
+        qualified_name="mod.counter",
+        kind="variable",
+        signature="cdef int counter",
+        type_spelling="int",
+        docstring="The counter.",
+        visibility="private",
+        source_path=pxd,
+        line=5,
+        signature_key=("int",),
+        docstring_line=4,
+    )
+    implementation = replace(api, docstring=None, source_path=pyx, line=9, docstring_line=None)
+
+    merged, _ = _merge_implementation_declarations((api,), (implementation,), pyx)
+    assert merged == [api]
+
+    documented = replace(implementation, docstring="Pyx doc.")
+    merged, _ = _merge_implementation_declarations((api,), (documented,), pyx)
+    assert (merged[0].docstring, merged[0].source_path, merged[0].line) == ("Pyx doc.", pyx, 9)
+    assert merged[0].docstring_line is None
+
+
+def test_declaration_kinds_match_the_kind_type() -> None:
+    from typing import get_args
+
+    from cython_sphinx_plugin.cython_core.model import DeclarationKind
+
+    assert DECLARATION_KINDS == get_args(DeclarationKind)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -360,13 +361,15 @@ def test_linearize_terminates_on_a_base_cycle(tmp_path: Path) -> None:
 
 def test_unresolved_base_warns_only_for_classes_that_are_rendered(document_module) -> None:
     source = (
-        "class Shown(Exception):\n"
+        "import collections\n"
+        "\n"
+        "class Shown(collections.OrderedDict):\n"
         '    """Documented."""\n'
         "\n"
-        "class Hidden(ValueError):\n"
+        "class Hidden(collections.Counter):\n"
         "    pass\n"
         "\n"
-        "class _Private(KeyError):\n"
+        "class _Private(collections.deque):\n"
         '    """Private but documented."""\n'
     )
 
@@ -592,3 +595,36 @@ def test_exception_inherits_members_from_a_same_module_exception(document_module
     assert [(base.name, base.declaration is not None) for base in bases] == [
         ("sample.Base", True)
     ]
+
+
+def test_builtin_bases_do_not_warn_as_unresolved(document_module) -> None:
+    source = (
+        'class E(Exception):\n    """E."""\n'
+        "\n"
+        'class D(dict):\n    """D."""\n'
+        "\n"
+        'class M(E):\n    """M."""\n'
+    )
+
+    result = document_module({"sample.pyx": source}, options=_options())
+
+    assert not _unresolved_base_issues(result)
+
+
+def test_inherited_doc_comment_points_at_the_comment(tmp_path: Path) -> None:
+    from cython_sphinx_plugin.services.inheritance import docstring_offset
+
+    commented = Declaration(
+        qualified_name="m.v",
+        kind="variable",
+        signature="cdef int v",
+        type_spelling="int",
+        docstring="V.",
+        visibility="private",
+        source_path=tmp_path / "m.pxd",
+        line=7,
+        docstring_line=5,
+    )
+
+    assert docstring_offset(commented) == 4
+    assert docstring_offset(replace(commented, docstring_line=None)) == 7

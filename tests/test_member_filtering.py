@@ -571,3 +571,33 @@ def test_anonymous_enum_values_are_module_members(document_module) -> None:
     assert _reasons(result)["A"] is None
     shown = [item.qualified_name.removeprefix("sample.") for item in result.declarations]
     assert shown == ["f", "A", "v"]
+
+
+def test_c_type_members_keep_source_order_in_alphabetical_order(document_module) -> None:
+    # A C type documents its fields and values as part of its definition.
+    source = (
+        "#: S.\n"
+        "cdef struct S:\n"
+        "    int zeta\n"
+        "    int alpha\n"
+        "\n"
+        "cpdef enum Color:\n"
+        '    """Colors."""\n'
+        "    RED = 1\n"
+        "    GREEN\n"
+        "\n"
+        "cdef class K:\n"
+        '    """K."""\n'
+        "    def zz(self):\n"
+        '        """zz."""\n'
+        "    def aa(self):\n"
+        '        """aa."""\n'
+    )
+    result = document_module(
+        {"sample.pyx": source},
+        options=MemberOptions(members=ALL, undoc_members=True, member_order="alphabetical"),
+    )
+
+    assert _level(result, "sample.S") == ["S.zeta", "S.alpha"]
+    assert _level(result, "sample.Color") == ["Color.RED", "Color.GREEN"]
+    assert _level(result, "sample.K") == ["K.aa", "K.zz"]

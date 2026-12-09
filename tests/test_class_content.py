@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,14 @@ def test_exception_constructor_is_chosen_like_a_python_class(kind: str) -> None:
     members = [_method("__init__", "self, code")]
 
     assert constructor_parameters(_class(kind), members) == "code"
+
+
+def test_cdef_class_exception_constructor_is_chosen_like_an_extension_type() -> None:
+    exception = replace(_class("exception"), signature="cdef class Box")
+    members = [_method("__cinit__", "self, code")]
+
+    assert constructor_parameters(exception, members) == "code"
+    assert constructor_parameters(_class("exception"), members) is None
 
 
 def test_constructor_parameters_drop_self_and_the_return_annotation() -> None:
