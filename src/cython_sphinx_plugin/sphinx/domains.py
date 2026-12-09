@@ -73,6 +73,8 @@ class CythonObjectDescription(ObjectDescription[str]):
         "target-signature": directives.unchanged,
         # Internal: JSON type hints that the type hints transform turns into fields.
         "type-hints": directives.unchanged,
+        # Text shown after the name, such as ``= 5``, as ``py:attribute`` shows it.
+        "annotation": directives.unchanged,
     }
     # Grouped info fields, as the Python domain declares them; types stay plain text,
     # because C types such as ``double`` have no target.
@@ -133,6 +135,9 @@ class CythonObjectDescription(ObjectDescription[str]):
             else signature
         )
         signode += addnodes.desc_name(display_signature, display_signature)
+        annotation = self.options.get("annotation")
+        if annotation:
+            signode += addnodes.desc_annotation(f" {annotation}", f" {annotation}")
         if display_name:
             logger.debug(
                 "Displaying Cython target %s as %s",

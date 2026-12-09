@@ -56,6 +56,10 @@ _OPTION_ATTRIBUTES: Final = frozenset(
         "member_order",
         "no_index",
         "noindex",
+        "annotation",
+        "ignore_module_all",
+        "imported_members",
+        "no_value",
     }
 )
 

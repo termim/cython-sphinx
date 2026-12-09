@@ -19,6 +19,7 @@ from cython_sphinx_plugin.services.class_content import (
 )
 from cython_sphinx_plugin.services.cython_documentation_service import (
     DocumentationEntry,
+    hides_value,
 )
 from cython_sphinx_plugin.services.inheritance import (
     DocstringSource,
@@ -83,6 +84,10 @@ class Rendering:
     docstring_sources: Mapping[str, DocstringSource] = field(default_factory=dict)
     typehints: str = "signature"
     typehints_target: str = "all"
+    # ``no-value``: drop enumerator values; ``annotation``: the target's annotation
+    # text (``""`` for a bare option), set only by autodata and autoattribute.
+    no_value: bool = False
+    annotation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,8 @@ class _Prepared:
     locations: list[tuple[str, int]]
     # JSON type hints for the description fields; None when there are none.
     type_hints: str | None = None
+    # The ``:annotation:`` text shown after the name; None when there is none.
+    annotation: str | None = None
 
 
 class DeclarationRenderer:
@@ -155,7 +162,9 @@ class DeclarationRenderer:
 
         lines, locations = self._docstring_parts(entry)
         untyped = self._rendering.typehints in ("description", "none")
-        displayed = self._displayed_signature(declaration, own_signature, untyped=untyped)
+        displayed, annotation = self._displayed_signature(
+            declaration, own_signature, untyped=untyped
+        )
         signatures = [displayed]
         signature_source = "declaration"
         class_kind = is_class(declaration)
@@ -223,17 +232,44 @@ class DeclarationRenderer:
             )
             locations = [first] * len(processed)
         return _Prepared(
-            own_signature, signatures, processed, locations, self._type_hints(declaration)
+            own_signature,
+            signatures,
+            processed,
+            locations,
+            self._type_hints(declaration),
+            annotation,
         )
 
     def _displayed_signature(
         self, declaration: Declaration, own_signature: str, *, untyped: bool
-    ) -> str:
-        """Return the signature shown in the header before docstring signatures.
+    ) -> tuple[str, str | None]:
+        """Return the header signature before docstring signatures, and its annotation.
 
         ``description`` and ``none`` drop the types of functions; only ``none`` drops
-        those of variables, fields and properties. The target keeps the typed form.
+        those of variables, fields and properties. An ``:annotation:`` of the target
+        replaces its type and value; ``no-value`` and ``:meta hide-value:`` drop an
+        enumerator's value. The target keeps the typed form.
         """
+        name = declaration.qualified_name
+        annotated = (
+            self._rendering.annotation is not None
+            and name == self._rendering.content_target
+            and declaration.kind in _ANNOTATED_KINDS
+        )
+        if annotated:
+            annotation = self._rendering.annotation or None
+            logger.debug("Annotation of %s: %r", name, annotation)
+            if declaration.kind == "enumerator":
+                return _without_value(own_signature, declaration), annotation
+            return _untyped(declaration, own_signature), annotation
+        if self._rendering.no_value or hides_value(declaration):
+            if declaration.value is not None:
+                logger.debug(
+                    "Value of %s hidden (%s)",
+                    name,
+                    "no-value" if self._rendering.no_value else "meta hide-value",
+                )
+            own_signature = _without_value(own_signature, declaration)
         strip = untyped and (
             declaration.kind == "function"
             or (
@@ -241,11 +277,9 @@ class DeclarationRenderer:
                 and declaration.kind in _HEADER_TYPE_KINDS
             )
         )
-        if not strip or declaration.untyped_signature is None:
-            return own_signature
-        return _qualified_signature(
-            replace(declaration, signature=declaration.untyped_signature)
-        )
+        if not strip:
+            return own_signature, None
+        return _untyped(declaration, own_signature), None
 
     def _type_hints(self, declaration: Declaration) -> str | None:
         """Return the JSON type hints for the description fields, if they are shown."""
@@ -344,6 +378,10 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        if prepared.annotation is not None:
+            self._generated.append(
+                f"{options}:annotation: {prepared.annotation}", source, declaration.line
+            )
         if prepared.type_hints is not None:
             self._generated.append(
                 f"{options}:type-hints: {prepared.type_hints}", source, declaration.line
@@ -463,6 +501,25 @@ def _attribute_signature(
 def _location(declaration: Declaration) -> tuple[str, int]:
     """The location of a declaration's first docstring line, as a StringList offset."""
     return str(declaration.source_path), docstring_offset(declaration)
+
+
+# Kinds whose value or type an ``:annotation:`` replaces.
+_ANNOTATED_KINDS = frozenset({"variable", "field", "enumerator"})
+
+
+def _untyped(declaration: Declaration, own_signature: str) -> str:
+    """Return the qualified untyped signature, or ``own_signature`` without one."""
+    if declaration.untyped_signature is None:
+        return own_signature
+    return _qualified_signature(replace(declaration, signature=declaration.untyped_signature))
+
+
+def _without_value(signature: str, declaration: Declaration) -> str:
+    """Drop an enumerator's `` = value`` suffix from its signature."""
+    suffix = f" = {declaration.value}"
+    if declaration.value is None or not signature.endswith(suffix):
+        return signature
+    return signature[: -len(suffix)]
 
 
 # Keywords kept in front of a signature read from a docstring.

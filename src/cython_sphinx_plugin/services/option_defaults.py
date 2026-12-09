@@ -16,6 +16,8 @@ DEFAULTABLE_OPTIONS: tuple[str, ...] = (
     "undoc-members",
     "private-members",
     "special-members",
+    "ignore-module-all",
+    "imported-members",
     "exclude-members",
     "member-order",
     "no-index",
@@ -24,6 +26,7 @@ DEFAULTABLE_OPTIONS: tuple[str, ...] = (
     "show-inheritance",
     "inherited-members",
     "class-doc-from",
+    "no-value",
 )
 # The subset that has the same meaning in ``autodoc_default_options``.
 AUTODOC_OPTIONS: tuple[str, ...] = tuple(

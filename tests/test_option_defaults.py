@@ -126,7 +126,7 @@ def test_negation_keeps_an_explicit_page_value() -> None:
         ({"members": True}, {}, True, {"members": True}),
         ({"members": True}, {"members": None}, True, {}),
         ({"members": True}, {"undoc-members": True}, False, {"undoc-members": True}),
-        ({"imported-members": True}, {}, True, {}),
+        ({"synopsis": "Text."}, {}, True, {}),
         (None, {"extern-members": True}, True, {"extern-members": True}),
         ({"members": None}, {}, True, {"members": True}),
         ({"members": "a"}, {"members": "b"}, True, {"members": "b"}),
@@ -149,13 +149,13 @@ def test_dropped_autodoc_keys_are_reported_at_debug_level_only(caplog) -> None:
     caplog.set_level(logging.DEBUG, logger="cython_sphinx_plugin.services.option_defaults")
 
     resolved = resolve_default_options(
-        {"imported-members": True, "ignore-module-all": True}, {}, inherit=True
+        {"synopsis": "Text.", "platform": "Unix"}, {}, inherit=True
     )
 
-    assert resolved.ignored_autodoc_keys == ("imported-members", "ignore-module-all")
+    assert resolved.ignored_autodoc_keys == ("synopsis", "platform")
     assert resolved.issues == ()
     assert any(
-        record.levelno == logging.DEBUG and "imported-members" in record.getMessage()
+        record.levelno == logging.DEBUG and "synopsis" in record.getMessage()
         for record in caplog.records
     )
 
@@ -164,7 +164,7 @@ def test_dropped_autodoc_keys_are_reported_at_debug_level_only(caplog) -> None:
     ("cython", "code"),
     [
         ({"bogus": True}, "unknown-default-option"),
-        ({"ignore-module-all": True}, "unknown-default-option"),
+        ({"synopsis": "Text."}, "unknown-default-option"),
         ({"members": 3}, "invalid-default-option"),
         ({"members": False}, "invalid-default-option"),
     ],
@@ -223,3 +223,10 @@ def test_class_doc_from_default_skips_directives_that_do_not_accept_it() -> None
     accepted = ALL_ACCEPTED - {"class-doc-from"}
 
     assert apply_default_options({}, defaults, accepted=accepted) == {}
+
+
+def test_new_keys_are_defaultable() -> None:
+    new_keys = {"no-value", "ignore-module-all", "imported-members"}
+
+    assert new_keys <= set(DEFAULTABLE_OPTIONS)
+    assert new_keys <= set(AUTODOC_OPTIONS)

@@ -114,13 +114,29 @@ def _signature_style_option(argument: str | None) -> str:
 
 # Defaultable options that take no value.
 _FLAG_OPTIONS = frozenset(
-    {"undoc-members", "extern-members", "no-index", "no-index-entry", "show-inheritance"}
+    {
+        "undoc-members",
+        "extern-members",
+        "no-index",
+        "no-index-entry",
+        "show-inheritance",
+        "ignore-module-all",
+        "imported-members",
+        "no-value",
+    }
 )
 # Index options passed through to every generated domain directive.
 _INDEX_OPTIONS = ("no-index", "no-index-entry")
 _OBJECT_OPTIONS = frozenset(_INDEX_OPTIONS)
 # autodoc's automodule does not accept ``class-doc-from``; only autoclass does.
 _MODULE_OPTIONS = tuple(name for name in DEFAULTABLE_OPTIONS if name != "class-doc-from")
+# autodoc's automodule-only options; autoclass takes neither them nor ``no-value``.
+_MODULE_ONLY_OPTIONS = frozenset({"ignore-module-all", "imported-members"})
+_CLASS_OPTIONS = tuple(
+    name for name in DEFAULTABLE_OPTIONS if name not in _MODULE_ONLY_OPTIONS | {"no-value"}
+)
+# autodata, autoattribute and autotype also take ``no-value`` (and ``annotation``).
+_ASSIGNMENT_OPTIONS = (*_INDEX_OPTIONS, "no-value")
 
 
 def _defaultable_option_spec(names: Iterable[str]) -> OptionSpec:
@@ -199,6 +215,8 @@ class _ParserBackedDirective(SphinxDirective):
     subject = "module"
     # Whether the module docstring is rendered before the declarations.
     renders_module_docstring: ClassVar[bool] = False
+    # Whether ``:annotation:`` replaces the value shown after the target's name.
+    annotates: ClassVar[bool] = False
     # Defaultable options this directive accepts.
     accepted_options: ClassVar[frozenset[str]] = frozenset(DEFAULTABLE_OPTIONS)
     # Whether ``members`` was given or defaulted; set by run_for_app.
@@ -231,6 +249,17 @@ class _ParserBackedDirective(SphinxDirective):
         logger.debug("Effective options for %s: %r", self.arguments[0], effective)
         return effective
 
+    def _annotation(self) -> str | None:
+        """Return the ``:annotation:`` text when this directive applies it, else None."""
+        annotation = self.options.get("annotation")
+        if annotation is None:
+            return None
+        if not self.annotates:
+            logger.debug("Ignoring :annotation: of %s, as autodoc does", self.arguments[0])
+            return None
+        logger.debug("Annotation of %s: %r", self.arguments[0], annotation)
+        return str(annotation)
+
     def _member_options(
         self, app: Sphinx, effective: Mapping[str, str | None]
     ) -> MemberOptions:
@@ -250,6 +279,8 @@ class _ParserBackedDirective(SphinxDirective):
             member_order=member_order,
             inherited_members=_inherited_members_option(effective),
             show_inheritance="show-inheritance" in effective,
+            ignore_module_all="ignore-module-all" in effective,
+            imported_members="imported-members" in effective,
         )
 
     def _member_order(
@@ -391,7 +422,8 @@ class _ParserBackedDirective(SphinxDirective):
         location: str,
     ) -> StringList:
         """Decide skips through events, then generate the domain directives."""
-        options = _event_options(effective, member_options)
+        annotation = self._annotation()
+        options = _event_options(effective, member_options, annotation=annotation)
         kept = rendered_entries(
             result.entries, lambda entry: decide_skip(app, entry, options)
         )
@@ -416,6 +448,8 @@ class _ParserBackedDirective(SphinxDirective):
             docstring_signature=get_docstring_signature(app),
             typehints=get_typehints(app),
             typehints_target=get_typehints_description_target(app),
+            no_value="no-value" in effective,
+            annotation=annotation,
             show_inheritance=member_options.show_inheritance,
             class_bases=dict(result.class_bases),
             class_members=dict(result.class_members),
@@ -569,7 +603,10 @@ class _ParserBackedDirective(SphinxDirective):
 
 
 def _event_options(
-    effective: Mapping[str, str | None], member_options: MemberOptions
+    effective: Mapping[str, str | None],
+    member_options: MemberOptions,
+    *,
+    annotation: str | None = None,
 ) -> CythonEventOptions:
     """Options as autodoc passes them to handlers: converted values, flags True."""
     values: dict[str, object] = {
@@ -588,6 +625,8 @@ def _event_options(
         values["inherited-members"] = set(member_options.inherited_members)
     if member_options.show_inheritance:
         values["show-inheritance"] = True
+    if annotation is not None:
+        values["annotation"] = annotation
     return CythonEventOptions(values)
 
 
@@ -770,11 +809,11 @@ class AutoCythonClass(_AutoCythonObject):
 
     subject = "class"
     object_kind = "class"
-    accepted_options = frozenset(DEFAULTABLE_OPTIONS)
+    accepted_options = frozenset(_CLASS_OPTIONS)
     members_parser = staticmethod(_class_members_option)
     option_spec: ClassVar[OptionSpec] = {
         **_AutoCythonObject.option_spec,
-        **_defaultable_option_spec(DEFAULTABLE_OPTIONS),
+        **_defaultable_option_spec(_CLASS_OPTIONS),
     }
 
 
@@ -792,14 +831,26 @@ class AutoCythonFunction(_AutoCythonObject):
     object_kind = "function"
 
 
-class AutoCythonData(_AutoCythonObject):
+class _AutoCythonAssignment(_AutoCythonObject):
+    """Directives of autodoc's assignment kinds, which take ``no-value`` and ``annotation``."""
+
+    accepted_options = frozenset(_ASSIGNMENT_OPTIONS)
+    option_spec: ClassVar[OptionSpec] = {
+        **_AutoCythonObject.option_spec,
+        **_defaultable_option_spec(_ASSIGNMENT_OPTIONS),
+        "annotation": directives.unchanged,
+    }
+    annotates = True
+
+
+class AutoCythonData(_AutoCythonAssignment):
     """``cython:autodata``: one module-level ``cdef`` variable."""
 
     subject = "data"
     object_kind = "data"
 
 
-class AutoCythonAttribute(_AutoCythonObject):
+class AutoCythonAttribute(_AutoCythonAssignment):
     """``cython:autoattribute``: one field of a class, struct, or union."""
 
     subject = "attribute"
@@ -820,8 +871,13 @@ class AutoCythonException(AutoCythonClass):
     object_kind = "exception"
 
 
-class AutoCythonType(_AutoCythonObject):
-    """``cython:autotype``: one struct, union, enum, or ctypedef with its members."""
+class AutoCythonType(_AutoCythonAssignment):
+    """``cython:autotype``: one struct, union, enum, or ctypedef with its members.
+
+    It accepts ``annotation`` and ignores it, as autodoc's ``autotype`` does.
+    """
+
+    annotates = False
 
     subject = "type"
     object_kind = "type"
