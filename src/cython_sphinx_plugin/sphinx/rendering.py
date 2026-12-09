@@ -22,6 +22,7 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
 from cython_sphinx_plugin.services.inheritance import (
     DocstringSource,
     ResolvedBase,
+    docstring_offset,
     is_class,
     short_name,
 )
@@ -241,7 +242,9 @@ class DeclarationRenderer:
         declaration = entry.declaration
         own_location = (
             str(entry.docstring_path or declaration.source_path),
-            entry.docstring_line or _docstring_offset(declaration),
+            entry.docstring_line
+            if entry.docstring_line is not None
+            else docstring_offset(declaration),
         )
         if not is_class(declaration):
             parts = [(declaration.docstring, own_location)]
@@ -399,18 +402,7 @@ def _attribute_signature(
 
 def _location(declaration: Declaration) -> tuple[str, int]:
     """The location of a declaration's first docstring line, as a StringList offset."""
-    return str(declaration.source_path), _docstring_offset(declaration)
-
-
-def _docstring_offset(declaration: Declaration) -> int:
-    """The 0-based StringList offset of a declaration's first docstring line.
-
-    ``Declaration.line`` serves as the offset of the line after the declaration,
-    where a docstring starts; a ``#:`` doc comment starts at ``docstring_line``.
-    """
-    if declaration.docstring_line:
-        return declaration.docstring_line - 1
-    return declaration.line
+    return str(declaration.source_path), docstring_offset(declaration)
 
 
 # Keywords kept in front of a signature read from a docstring.

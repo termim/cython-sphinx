@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 DeclarationKind = Literal[
     "function",
@@ -20,20 +20,8 @@ DeclarationKind = Literal[
     "ctypedef",
     "exception",
 ]
-DECLARATION_KINDS: tuple[str, ...] = (
-    "function",
-    "python_class",
-    "extension_type",
-    "field",
-    "property",
-    "variable",
-    "struct",
-    "union",
-    "enum",
-    "enumerator",
-    "ctypedef",
-    "exception",
-)
+# The canonical order of declaration kinds, taken from the type so they cannot drift.
+DECLARATION_KINDS: tuple[str, ...] = get_args(DeclarationKind)
 DiagnosticSeverity = Literal["error", "warning", "note"]
 
 

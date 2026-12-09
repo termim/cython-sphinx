@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Iterator, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 from docutils import nodes
@@ -15,6 +15,7 @@ from sphinx.application import Sphinx
 from sphinx.builders import Builder
 from sphinx.directives import ObjectDescription
 from sphinx.domains import Domain, Index, IndexEntry, ObjType
+from sphinx.locale import _
 from sphinx.environment import BuildEnvironment
 from sphinx.roles import XRefRole
 from sphinx.util import logging
@@ -46,6 +47,17 @@ class CythonModule:
     synopsis: str
     platform: str
     deprecated: bool
+    # False for the target an autocython or automodule directive emits.
+    explicit: bool = True
+
+    def filled_from(self, other: CythonModule) -> CythonModule:
+        """Return this module with its empty index fields filled from ``other``."""
+        return replace(
+            self,
+            synopsis=self.synopsis or other.synopsis,
+            platform=self.platform or other.platform,
+            deprecated=self.deprecated or other.deprecated,
+        )
 
 
 class CythonObjectDescription(ObjectDescription[str]):
@@ -191,6 +203,8 @@ class CythonModuleDirective(SphinxDirective):
         "no-index": directives.flag,
         "no-index-entry": directives.flag,
         "noindex": directives.flag,
+        # Internal: emitted by autocython and automodule; see ``register_module``.
+        "auto": directives.flag,
     }
 
     def run(self) -> list[nodes.Node]:
@@ -211,15 +225,22 @@ class CythonModuleDirective(SphinxDirective):
         anchor = _target_id("module", name, "")
         target = nodes.target("", "", ids=[anchor], ismod=True)
         self.set_source_info(target)
+        module = CythonModule(
+            name,
+            self.env.current_document.docname,
+            anchor,
+            synopsis=self.options.get("synopsis", ""),
+            platform=self.options.get("platform", ""),
+            deprecated="deprecated" in self.options,
+            explicit="auto" not in self.options,
+        )
+        if not domain.register_module(module, target):
+            return content
+        if anchor in self.state.document.ids:
+            # A hand-written directive took over an automatic target on this page.
+            logger.debug("Cython module %s already has its target on this page", name)
+            return content
         self.state.document.note_explicit_target(target)
-        if domain.note_object(name, "module", "", anchor, target):
-            domain.note_module(
-                name,
-                anchor,
-                synopsis=self.options.get("synopsis", ""),
-                platform=self.options.get("platform", ""),
-                deprecated="deprecated" in self.options,
-            )
         result: list[nodes.Node] = []
         if "no-index-entry" not in self.options:
             result.append(
@@ -262,7 +283,7 @@ class CythonModuleIndex(Index):
                     module.docname,
                     module.anchor,
                     module.platform,
-                    "Deprecated" if module.deprecated else "",
+                    _("Deprecated") if module.deprecated else "",
                     module.synopsis,
                 )
             )
@@ -283,7 +304,7 @@ class CythonDomain(Domain):
 
     name = "cython"
     label = "Cython"
-    data_version = 2
+    data_version = 3
     initial_data: ClassVar[dict[str, Any]] = {"objects": {}, "modules": {}}
     object_types = {
         "module": ObjType("Cython module", "mod"),
@@ -296,7 +317,8 @@ class CythonDomain(Domain):
         "struct": ObjType("C struct", "struct", "type"),
         "union": ObjType("C union", "union", "type"),
         "enum": ObjType("C enum", "enum", "type"),
-        "enumerator": ObjType("C enumerator", "enumerator"),
+        # An anonymous enum's values are module constants: ``data`` links them too.
+        "enumerator": ObjType("C enumerator", "enumerator", "data"),
         "ctypedef": ObjType("C typedef", "ctypedef", "type"),
         "exception": ObjType("Python exception", "exc", "class", "base"),
     }
@@ -334,27 +356,51 @@ class CythonDomain(Domain):
     def modules(self) -> dict[str, CythonModule]:
         return self.data.setdefault("modules", {})
 
-    def note_module(
-        self,
-        name: str,
-        anchor: str,
-        *,
-        synopsis: str,
-        platform: str,
-        deprecated: bool,
-    ) -> None:
-        """Store the module-index data of a module whose target is registered."""
-        docname = self.env.current_document.docname
-        self.modules[name] = CythonModule(
-            name, docname, anchor, synopsis, platform, deprecated
-        )
+    def register_module(self, module: CythonModule, location: nodes.Node) -> bool:
+        """Register a module target; return whether this directive owns it now.
+
+        The first directive for a module owns its target. A later automatic one
+        (autocython, automodule) only fills in index fields the owner left empty; a
+        hand-written ``cython:module`` takes over an automatic target, and a second
+        hand-written one is a duplicate.
+        """
+        existing = self.modules.get(module.name)
+        if existing is None:
+            if not self.note_object(module.name, "module", "", module.anchor, location):
+                return False
+            self.modules[module.name] = module
+            logger.debug("Registered Cython module %s", module)
+            return True
+        if not module.explicit:
+            self.modules[module.name] = existing.filled_from(module)
+            logger.debug(
+                "Cython module %s already has a target in %s; filled index fields: %s",
+                module.name,
+                existing.docname,
+                self.modules[module.name],
+            )
+            return False
+        if existing.explicit:
+            # Warns about the duplicate target.
+            self.note_object(module.name, "module", "", module.anchor, location)
+            return False
+        self._own_module(module.filled_from(existing))
         logger.debug(
-            "Registered Cython module %s in %s (synopsis=%r, platform=%r, deprecated=%s)",
-            name,
-            docname,
-            synopsis,
-            platform,
-            deprecated,
+            "Hand-written Cython module %s takes over the automatic target in %s",
+            module.name,
+            existing.docname,
+        )
+        return True
+
+    def _own_module(self, module: CythonModule) -> None:
+        """Store ``module`` and point its object target at it."""
+        self.modules[module.name] = module
+        self.objects[_object_key(module.name, "module", "")] = CythonObject(
+            qualified_name=module.name,
+            object_type="module",
+            signature="",
+            docname=module.docname,
+            anchor=module.anchor,
         )
 
     def note_object(
@@ -430,6 +476,8 @@ class CythonDomain(Domain):
                 raise TypeError("Invalid Cython domain data: unexpected object record.")
             if obj.docname not in docnames:
                 continue
+            if obj.object_type == "module":
+                continue  # Merged with the module data in ``_merge_modules``.
             existing = self.objects.get(key)
             if existing is not None and existing.docname != obj.docname:
                 logger.debug(
@@ -450,7 +498,7 @@ class CythonDomain(Domain):
         self._merge_modules(docnames, otherdata)
 
     def _merge_modules(self, docnames: Set[str], otherdata: dict[str, Any]) -> None:
-        """Merge module-index data; a duplicate already warned through ``objects``."""
+        """Merge module targets by the rules of ``register_module``."""
         other_modules = otherdata.get("modules", {})
         if not isinstance(other_modules, dict):
             raise TypeError("Invalid Cython domain data: 'modules' must be a mapping.")
@@ -461,12 +509,32 @@ class CythonDomain(Domain):
             if module.docname not in docnames:
                 continue
             existing = self.modules.get(name)
-            if existing is not None and existing.docname != module.docname:
+            if existing is None or existing.docname == module.docname:
+                self._own_module(module)
+            elif not module.explicit:
                 logger.debug(
-                    "Skipping duplicate Cython module %s from %s", name, module.docname
+                    "Cython module %s from %s already has a target in %s",
+                    name,
+                    module.docname,
+                    existing.docname,
+                )
+                self.modules[name] = existing.filled_from(module)
+            elif existing.explicit:
+                logger.warning(
+                    "Duplicate Cython target %s (module); first documented in %s.",
+                    name,
+                    existing.docname,
+                    location=(module.docname, None),
                 )
                 continue
-            self.modules[name] = module
+            else:
+                logger.debug(
+                    "Hand-written Cython module %s in %s takes over the target in %s",
+                    name,
+                    module.docname,
+                    existing.docname,
+                )
+                self._own_module(module.filled_from(existing))
             merged_count += 1
         logger.debug("Merged %d Cython module(s)", merged_count)
 
@@ -511,6 +579,23 @@ class CythonDomain(Domain):
             )
             return None
 
+        if len(candidates) > 1:
+            # A role's own object type wins: ``type`` prefers an extension type
+            # over a C struct of the same name, as ``class`` prefers a class.
+            primary = [
+                obj
+                for obj in candidates
+                if self.object_types[obj.object_type].roles[0] == typ
+            ]
+            if len(primary) == 1:
+                logger.debug(
+                    "Cython %s:%s prefers the %s %s",
+                    typ,
+                    target,
+                    primary[0].object_type,
+                    primary[0].qualified_name,
+                )
+                candidates = primary
         if len(candidates) > 1:
             names = sorted({obj.qualified_name for obj in candidates})
             logger.debug(

@@ -17,6 +17,7 @@ from Cython.Compiler.Nodes import (
     CClassDefNode,
     CFuncDefNode,
     DefNode,
+    FromImportStatNode,
     PropertyNode,
     PyClassDefNode,
     SingleAssignmentNode,
@@ -31,6 +32,7 @@ from cython_sphinx_plugin.cython_core.model import (
     DECLARATION_KINDS,
     ClassBase,
     Declaration,
+    DeclarationKind,
     DiagnosticSeverity,
     ModuleParseResult,
     ParseDiagnostic,
@@ -303,6 +305,7 @@ def _parse_file(
     declarations = [
         _with_doc_comment(declaration, comments) for declaration in declarations
     ]
+    declarations = _at_definition_lines(declarations, source_path)
     normalized_declarations = _deduplicate_declarations(declarations)
     parse_diagnostics = _parse_diagnostics(
         raw_diagnostics,
@@ -365,7 +368,7 @@ def _declarations_from_scope(
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
-                        kind="extension_type",
+                        kind=_extension_type_kind(entry),
                         signature=f"cdef class {entry.name}",
                         type_spelling=str(entry.type),
                         docstring=_text(getattr(class_scope, "doc", None)),
@@ -707,7 +710,8 @@ def _declarations_from_tree(
     # __qualname__ (and so the documented name) also includes the enclosing class.
     python_classes: set[str] = set()
     exceptions: set[str] = set()
-    property_roles = _python_property_roles(module_node)
+    names = _module_names(module_node)
+    property_roles = _python_property_roles(module_node, names)
 
     def nested_name(name: str, member_parent: str | None) -> str | None:
         if member_parent not in python_classes:
@@ -762,7 +766,9 @@ def _declarations_from_tree(
                 python_classes.add(qualified_name)
                 kind = (
                     "exception"
-                    if _is_exception_class(node, exceptions, qualified_name)
+                    if _is_exception_class(
+                        node, exceptions, qualified_name, names, module_name
+                    )
                     else "python_class"
                 )
                 if kind == "exception":
@@ -796,7 +802,7 @@ def _declarations_from_tree(
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
-                        kind="extension_type",
+                        kind=_extension_type_kind(entry),
                         signature=f"cdef class {node.class_name}",
                         type_spelling=str(entry.type),
                         docstring=_text(getattr(node, "doc", None)),
@@ -841,9 +847,82 @@ def _declarations_from_tree(
     return declarations
 
 
-def _python_property_roles(module_node: Any) -> dict[tuple[int, int, str], str]:
-    """Map Python-class property accessors to ``getter``, ``setter`` or ``deleter``.
+@dataclass(frozen=True)
+class _ModuleNames:
+    """Module-level names: simple aliases (``A = KeyError``, imports) and all bindings."""
 
+    aliases: dict[str, str]
+    bound: frozenset[str]
+
+    def resolve(self, spelling: str) -> str:
+        """Spell a dotted name through the module's aliases, e.g. ``b.X`` as ``builtins.X``."""
+        for _ in range(_ALIAS_DEPTH):
+            head, dot, rest = spelling.partition(".")
+            target = self.aliases.get(head)
+            if target is None or target == head:
+                break
+            spelling = f"{target}{dot}{rest}"
+        return spelling
+
+
+_ALIAS_DEPTH = 8
+_SCOPE_NODES = (PyClassDefNode, CClassDefNode, DefNode, CFuncDefNode)
+
+
+def _module_names(module_node: Any) -> _ModuleNames:
+    """Collect the module's names bound once to another name or an imported module."""
+    candidates: dict[str, str] = {}
+    counts: dict[str, int] = {}
+
+    def bind(name: str, target: str | None) -> None:
+        counts[name] = counts.get(name, 0) + 1
+        if target is not None:
+            candidates[name] = target
+
+    stack = list(_child_nodes(module_node))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, _SCOPE_NODES):
+            name = getattr(node, "name", None) or getattr(node, "class_name", None)
+            if name is not None:
+                bind(str(name), None)
+            continue
+        if isinstance(node, SingleAssignmentNode) and type(node.lhs).__name__ == "NameNode":
+            bind(str(node.lhs.name), _alias_target(str(node.lhs.name), node.rhs))
+        elif isinstance(node, FromImportStatNode):
+            module = _text(getattr(getattr(node.module, "module_name", None), "value", None))
+            for imported, target in getattr(node, "items", ()):
+                if type(target).__name__ == "NameNode" and module is not None:
+                    bind(str(target.name), f"{module}.{imported}")
+        stack.extend(_child_nodes(node))
+    aliases = {
+        name: target for name, target in candidates.items() if counts.get(name) == 1
+    }
+    scope_entries = getattr(getattr(module_node, "scope", None), "entries", None) or {}
+    bound = frozenset(str(name) for name in scope_entries) | frozenset(counts)
+    logger.debug("Module aliases: %s", aliases)
+    return _ModuleNames(aliases, bound)
+
+
+def _alias_target(name: str, value: Any) -> str | None:
+    """Return what ``name = value`` names: a dotted name or an imported module."""
+    if type(value).__name__ == "ImportNode":
+        module = _text(getattr(getattr(value, "module_name", None), "value", None))
+        if module is None:
+            return None
+        # ``import a.b`` binds ``a``; ``import a.b as c`` binds the submodule.
+        top = module.partition(".")[0]
+        return top if name == top else module
+    return _dotted_spelling(value)
+
+
+def _python_property_roles(
+    module_node: Any, names: _ModuleNames
+) -> dict[tuple[int, int, str], str]:
+    """Map Python-class property accessors to their role.
+
+    ``property`` starts a property (``@property``, ``@a.setter def b``); ``getter``,
+    ``setter`` and ``deleter`` add an accessor to the property of the same name.
     Cython turns a decorated Python method into a ``name = decorator(name)``
     assignment at the position of the ``def``; the key is that position and name.
     """
@@ -852,7 +931,7 @@ def _python_property_roles(module_node: Any) -> dict[tuple[int, int, str], str]:
     while stack:
         node = stack.pop()
         if isinstance(node, SingleAssignmentNode):
-            role = _property_role(node)
+            role = _property_role(node, names)
             if role is not None:
                 roles[(node.pos[1], node.pos[2], str(node.lhs.name))] = role
         stack.extend(_child_nodes(node))
@@ -873,20 +952,23 @@ def _child_nodes(node: Any) -> list[Any]:
 
 
 _PROPERTY_DECORATORS = frozenset(
-    {"property", "cached_property", "functools.cached_property"}
+    {"property", "builtins.property", "cached_property", "functools.cached_property"}
 )
 _ACCESSOR_ROLES = frozenset({"getter", "setter", "deleter"})
 
 
-def _property_role(node: Any) -> str | None:
-    """Return the accessor role of a ``name = decorator(name)`` assignment."""
+_NEW_PROPERTY = "property"
+
+
+def _property_role(node: Any, names: _ModuleNames) -> str | None:
+    """Return the property role of a ``name = decorator(name)`` assignment."""
     target = getattr(node, "lhs", None)
     if type(target).__name__ != "NameNode":
         return None
     function = getattr(getattr(node, "rhs", None), "function", None)
     spelling = _dotted_spelling(function)
-    if spelling in _PROPERTY_DECORATORS:
-        return "getter"
+    if spelling is not None and names.resolve(spelling) in _PROPERTY_DECORATORS:
+        return _NEW_PROPERTY
     if type(function).__name__ != "AttributeNode":
         return None
     owner = getattr(function, "obj", None)
@@ -894,7 +976,9 @@ def _property_role(node: Any) -> str | None:
     if attribute not in _ACCESSOR_ROLES or type(owner).__name__ != "NameNode":
         return None
     if str(owner.name) != str(target.name):
-        return None
+        # ``@a.setter def b`` binds a new property ``b`` copied from ``a``.
+        logger.debug("Accessor %s.%s defines property %s", owner.name, attribute, target.name)
+        return _NEW_PROPERTY
     return attribute
 
 
@@ -906,8 +990,8 @@ def _python_property(
     line: int,
     member_parent: str | None,
 ) -> Declaration | None:
-    """Return the property declared by a getter; accessors add nothing."""
-    if role != "getter":
+    """Return the property a decorator starts; accessors of it add nothing."""
+    if role != _NEW_PROPERTY:
         logger.debug(
             "Accessor %s of property %s is part of the property", role, qualified_name
         )
@@ -977,11 +1061,17 @@ def _property_signature(name: str, annotation: Any) -> str:
     return f"property {name}: {spelling}" if spelling else f"property {name}"
 
 
-def _is_exception_class(node: Any, exceptions: set[str], qualified_name: str) -> bool:
+def _is_exception_class(
+    node: Any,
+    exceptions: set[str],
+    qualified_name: str,
+    names: _ModuleNames,
+    module_name: str,
+) -> bool:
     """Return whether a Python class derives from a builtin or known exception."""
     tuple_node = getattr(node, "orig_bases", None) or getattr(node, "bases", None)
     for expression in getattr(tuple_node, "args", None) or ():
-        if _is_exception_base(expression, exceptions):
+        if _is_exception_base(expression, exceptions, names, module_name):
             logger.debug(
                 "Class %s is an exception (base %s)",
                 qualified_name,
@@ -991,12 +1081,26 @@ def _is_exception_class(node: Any, exceptions: set[str], qualified_name: str) ->
     return False
 
 
-def _is_exception_base(expression: Any, exceptions: set[str]) -> bool:
-    """Return whether one base expression names an exception class."""
+def _is_exception_base(
+    expression: Any, exceptions: set[str], names: _ModuleNames, module_name: str
+) -> bool:
+    """Return whether one base expression names an exception class.
+
+    The spelling is resolved through module aliases; a builtin name counts only
+    when the module does not bind that name itself.
+    """
     spelling = _dotted_spelling(expression)
     if spelling is not None:
-        name = spelling.removeprefix("builtins.")
-        builtin = getattr(builtins, name, None) if "." not in name else None
+        resolved = names.resolve(spelling)
+        if f"{module_name}.{resolved}" in exceptions:
+            return True
+        if resolved.startswith("builtins."):
+            name: str | None = resolved.removeprefix("builtins.")
+        elif resolved.partition(".")[0] in names.bound:
+            name = None
+        else:
+            name = resolved
+        builtin = getattr(builtins, name, None) if name and "." not in name else None
         if isinstance(builtin, type) and issubclass(builtin, BaseException):
             return True
     entry = getattr(expression, "entry", None)
@@ -1008,6 +1112,17 @@ def _is_exception_base(expression: Any, exceptions: set[str]) -> bool:
         if _extends_exception_type(getattr(candidate, "type", None)):
             return True
     return False
+
+
+def _extension_type_kind(entry: Any) -> DeclarationKind:
+    """Return ``exception`` for a ``cdef class`` deriving from an exception, as autodoc.
+
+    autodoc documents every ``BaseException`` subclass as an exception, compiled or not.
+    """
+    if _extends_exception_type(getattr(entry, "type", None)):
+        logger.debug("Extension type %s is an exception", entry.qualified_name)
+        return "exception"
+    return "extension_type"
 
 
 def _extends_exception_type(base_type: Any) -> bool:
@@ -1295,6 +1410,50 @@ def _text(value: Any) -> str | None:
     return text or None
 
 
+_DEFINITION_START = re.compile(r"^\s*(?:async\s+def|def|cpdef|cdef|class)\b")
+
+
+def _at_definition_lines(
+    declarations: list[Declaration], source_path: Path
+) -> list[Declaration]:
+    """Move decorated declarations from their first decorator to their definition line.
+
+    Cython positions a decorated ``def`` or class at its first decorator; the
+    docstring follows the ``def``/``class`` line, so that line is reported.
+    """
+    try:
+        lines = source_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        logger.debug("Cannot read %s to locate decorated definitions: %s", source_path, error)
+        return declarations
+    located: list[Declaration] = []
+    for declaration in declarations:
+        line = declaration.line
+        if (
+            declaration.source_path == source_path
+            and 0 < line <= len(lines)
+            and lines[line - 1].lstrip().startswith("@")
+        ):
+            definition = next(
+                (
+                    row
+                    for row in range(line + 1, len(lines) + 1)
+                    if _DEFINITION_START.match(lines[row - 1])
+                ),
+                None,
+            )
+            if definition is not None:
+                logger.debug(
+                    "Decorated %s starts at line %d, defined at line %d",
+                    declaration.qualified_name,
+                    line,
+                    definition,
+                )
+                declaration = replace(declaration, line=definition)
+        located.append(declaration)
+    return located
+
+
 def _deduplicate_declarations(
     declarations: list[Declaration],
 ) -> tuple[Declaration, ...]:
@@ -1312,17 +1471,20 @@ def _deduplicate_declarations(
             declaration.docstring is not None and existing.docstring is None
         ):
             unique[key] = declaration
-    return tuple(
+    # The sort is stable: declarations sharing a line (``RED, GREEN``, ``int x, y``)
+    # keep the order Cython declared them in, which is their source order.
+    ordered = tuple(
         sorted(
             unique.values(),
-            key=lambda declaration: (
-                str(declaration.source_path),
-                declaration.line,
-                declaration.qualified_name,
-                declaration.kind,
-            ),
+            key=lambda declaration: (str(declaration.source_path), declaration.line),
         )
     )
+    logger.debug(
+        "Ordered %d declaration(s) by source position: %s",
+        len(ordered),
+        [declaration.qualified_name for declaration in ordered],
+    )
+    return ordered
 
 
 def _merge_implementation_declarations(
@@ -1353,12 +1515,21 @@ def _merge_implementation_declarations(
         ]
         if len(matches) == 1:
             implementation = matches[0]
+            if declaration.docstring and not implementation.docstring:
+                # The docstring (or ``#:`` comment) is in the .pxd: keep its location.
+                logger.debug(
+                    "Keeping the .pxd location of %s, which holds its docstring",
+                    declaration.qualified_name,
+                )
+                merged.append(declaration)
+                continue
             merged.append(
                 replace(
                     declaration,
                     docstring=implementation.docstring or declaration.docstring,
                     source_path=implementation.source_path,
                     line=implementation.line,
+                    docstring_line=implementation.docstring_line,
                 )
             )
         else:
@@ -1383,11 +1554,22 @@ def _merge_implementation_declarations(
     # A .pxd cannot declare Python-level `def` functions or classes, so those exist
     # only in the .pyx and are kept after the .pxd API in source order.
     api_names = {declaration.qualified_name for declaration in api_declarations}
+    kept_names = set(api_names)
     for declaration in implementation_declarations:
         if declaration.qualified_name in api_names:
             continue
         if not _kept_from_implementation(declaration):
             continue
+        parent = declaration.member_parent
+        if parent is not None and parent not in kept_names:
+            # Parents precede their members, so a dropped parent is already known.
+            logger.debug(
+                "Dropped .pyx-only member %s: its parent %s is not documented",
+                declaration.qualified_name,
+                parent,
+            )
+            continue
+        kept_names.add(declaration.qualified_name)
         merged.append(declaration)
         logger.debug(
             "Kept .pyx-only declaration %s (%s) from %s:%d",

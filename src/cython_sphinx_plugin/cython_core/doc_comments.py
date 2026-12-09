@@ -12,7 +12,12 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _MARKER = "#:"
-_TRAILING_DOC_COMMENT = re.compile(r"^(?P<code>[^#'\"]*\S[^#'\"]*?)\s+#:(?P<text>.*)$")
+# Code without comments or strings, then a trailing ``#:``; only the line fallback
+# uses it, so a line with a string or another comment is never matched.
+_TRAILING_DOC_COMMENT = re.compile(
+    r"^(?P<code>[^#'\"]*[^\s#'\"][^#'\"]*?)\s+#:(?P<text>.*)$"
+)
+_TRIPLE_QUOTES = ('"""', "'''")
 _LAYOUT_TOKENS = frozenset(
     {
         tokenize.NL,
@@ -103,7 +108,13 @@ def _scan_lines(lines: list[str]) -> _ScannedComments:
     """Find ``#:`` comments line by line when the tokenizer rejects the file."""
     line_only: dict[int, str] = {}
     trailing: dict[int, str] = {}
+    open_quote: str | None = None
     for row, line in enumerate(lines, start=1):
+        starting_quote = open_quote
+        open_quote = _open_triple_quote(line, open_quote)
+        if starting_quote is not None:
+            logger.debug("Line %d is inside a triple-quoted string; no doc comment", row)
+            continue
         stripped = line.lstrip()
         if stripped.startswith(_MARKER):
             line_only[row] = _comment_text(stripped)
@@ -112,6 +123,27 @@ def _scan_lines(lines: list[str]) -> _ScannedComments:
         if match is not None:
             trailing[row] = _comment_text(_MARKER + match.group("text"))
     return _ScannedComments(line_only, trailing)
+
+
+def _open_triple_quote(line: str, open_quote: str | None) -> str | None:
+    """Return the triple quote still open after ``line``, given the one open before."""
+    position = 0
+    while True:
+        if open_quote is not None:
+            end = line.find(open_quote, position)
+            if end < 0:
+                return open_quote
+            position, open_quote = end + 3, None
+            continue
+        starts = [
+            (index, quote)
+            for quote in _TRIPLE_QUOTES
+            if (index := line.find(quote, position)) >= 0
+        ]
+        if not starts:
+            return None
+        index, open_quote = min(starts)
+        position = index + 3
 
 
 def _documented_lines(

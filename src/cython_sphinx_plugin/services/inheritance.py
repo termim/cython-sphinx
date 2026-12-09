@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -45,6 +46,7 @@ class DocstringSource:
     """Where an inherited docstring was written."""
 
     path: Path
+    # The 0-based offset of the docstring's first line, as ``docstring_offset``.
     line: int
 
 
@@ -291,6 +293,23 @@ def inherited_members(
     return tuple(inherited)
 
 
+def _is_builtin_type(name: str) -> bool:
+    """Return whether ``name`` spells a builtin type such as ``Exception`` or ``dict``."""
+    attribute = name.removeprefix("builtins.")
+    return "." not in attribute and isinstance(getattr(builtins, attribute, None), type)
+
+
+def docstring_offset(declaration: Declaration) -> int:
+    """The 0-based offset of a declaration's first docstring line in its source.
+
+    ``Declaration.line`` serves as the offset of the line after the declaration,
+    where a docstring starts; a ``#:`` doc comment starts at ``docstring_line``.
+    """
+    if declaration.docstring_line:
+        return declaration.docstring_line - 1
+    return declaration.line
+
+
 def unresolved_base_issue(
     class_declaration: Declaration,
     resolver: BaseResolver,
@@ -302,6 +321,13 @@ def unresolved_base_issue(
     for base in resolver.linearize(class_declaration):
         excluding = excluding or is_listed(base.name, exclude)
         if base.declaration is not None or base.name == OBJECT:
+            continue
+        if _is_builtin_type(base.name):
+            logger.debug(
+                "Builtin base %s of %s has no Cython members; no warning",
+                base.name,
+                class_declaration.qualified_name,
+            )
             continue
         if excluding:
             logger.debug(
@@ -349,6 +375,6 @@ def inherited_docstring(
             "Inheriting the docstring of %s from %s", short or "the class", base.name
         )
         return candidate.docstring or "", DocstringSource(
-            candidate.source_path, candidate.line
+            candidate.source_path, docstring_offset(candidate)
         )
     return None

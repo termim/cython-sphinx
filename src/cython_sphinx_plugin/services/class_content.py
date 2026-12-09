@@ -57,12 +57,20 @@ class ClassDocstringPart:
     source: Declaration
 
 
+def _constructor_kind(class_declaration: Declaration) -> str:
+    """The kind whose constructors apply: a ``cdef class`` exception is an extension type."""
+    signature = class_declaration.signature or ""
+    if class_declaration.kind == "exception" and signature.startswith("cdef class "):
+        return "extension_type"
+    return class_declaration.kind
+
+
 def constructor_parameters(
     class_declaration: Declaration, members: Iterable[Declaration]
 ) -> str | None:
     """Return the constructor parameters without ``self``/``cls``; None if none."""
     by_name = _members_by_short_name(members)
-    for name in _CONSTRUCTORS.get(class_declaration.kind, ()):
+    for name in _CONSTRUCTORS.get(_constructor_kind(class_declaration), ()):
         member = by_name.get(name)
         if member is None or not member.signature:
             continue
@@ -90,7 +98,7 @@ def class_docstring(
         parts.append(ClassDocstringPart(class_declaration.docstring or "", class_declaration))
     if content in ("init", "both"):
         by_name = _members_by_short_name(members)
-        for name in _INIT_DOCSTRINGS.get(class_declaration.kind, ()):
+        for name in _INIT_DOCSTRINGS.get(_constructor_kind(class_declaration), ()):
             member = by_name.get(name)
             if member is not None and _has_text(member.docstring):
                 parts.append(ClassDocstringPart(member.docstring or "", member))

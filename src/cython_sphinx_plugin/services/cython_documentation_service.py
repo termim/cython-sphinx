@@ -775,6 +775,10 @@ def _order_entries(
     The tree comes from ``member_parent``, not from adjacency in parser output.
     """
     names = {entry.declaration.qualified_name for entry in entries}
+    # Fields and enum values are part of their C type's definition: keep them in order.
+    c_types = {
+        entry.declaration.qualified_name for entry in entries if is_c_type(entry.declaration)
+    }
     children: dict[str | None, list[tuple[int, DocumentationEntry]]] = {}
     for index, entry in enumerate(entries):
         parent = entry.declaration.member_parent
@@ -784,20 +788,11 @@ def _order_entries(
 
     def key(item: tuple[int, DocumentationEntry]) -> tuple[int, str, int]:
         index, entry = item
-        if member_order == "bysource":
+        if member_order == "bysource" or entry.declaration.member_parent in c_types:
             return (0, "", index)
         name = short_name(entry.declaration.qualified_name)
         rank = _group_rank(entry.declaration) if member_order == "groupwise" else 0
         return (rank, name, index)
-
-    ranks = (
-        [
-            (entry.declaration.qualified_name, _group_rank(entry.declaration))
-            for entry in entries
-        ]
-        if member_order == "groupwise"
-        else []
-    )
 
     ordered: list[DocumentationEntry] = []
     visited: set[str | None] = set()
@@ -811,14 +806,28 @@ def _order_entries(
             walk(entry.declaration.qualified_name)
 
     walk(None)
-    logger.debug(
-        "Ordered %d Cython entries by %s: %s; ranks: %s",
-        len(ordered),
-        member_order,
-        [entry.declaration.qualified_name for entry in ordered],
-        ranks,
-    )
+    if logger.isEnabledFor(logging.DEBUG):
+        ranks = (
+            [
+                (entry.declaration.qualified_name, _group_rank(entry.declaration))
+                for entry in entries
+            ]
+            if member_order == "groupwise"
+            else []
+        )
+        logger.debug(
+            "Ordered %d Cython entries by %s: %s; ranks: %s",
+            len(ordered),
+            member_order,
+            [entry.declaration.qualified_name for entry in ordered],
+            ranks,
+        )
     return tuple(ordered)
+
+
+def _article(word: str) -> str:
+    """Return the indefinite article for ``word``: "an" before a vowel sound."""
+    return "an" if word[:1].lower() in "aeiou" else "a"
 
 
 def _group_rank(declaration: Declaration) -> int:
@@ -872,7 +881,8 @@ def _select_object(
             issues=(
                 ResolutionIssue(
                     "object-kind-mismatch",
-                    f"Cython {qualified_target!r} is not a {object_kind} (found: {found}).",
+                    f"Cython {qualified_target!r} is not {_article(object_kind)} "
+                    f"{object_kind} (found: {found}).",
                     severity="warning",
                 ),
             )

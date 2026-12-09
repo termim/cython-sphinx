@@ -663,7 +663,8 @@ class AutoCython(_ParserBackedDirective):
         source, line = self.state_machine.get_source_and_line(self.lineno)
         offset = (line or 1) - 1
         logger.debug("Emitting the cython:module target for %s", result.module_name)
-        texts = [f".. cython:module:: {result.module_name}"]
+        # ``:auto:`` lets a module documented on several pages keep one target.
+        texts = [f".. cython:module:: {result.module_name}", "   :auto:"]
         for option in ("synopsis", "platform"):
             if self.options.get(option):
                 texts.append(f"   :{option}: {self.options[option]}")
