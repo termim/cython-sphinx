@@ -5,11 +5,26 @@
 
 ## Supported Declarations
 
-The parser-backed directive documents Cython `cdef` and `cpdef` functions, extension
-types, and fields. It also documents module-level Python `def` functions, Python classes
-and their methods, and Python `def` methods declared inside `cdef` classes in `.pyx`
-sources. It runs Cython's parser and analysis stages on the source files and stops before
-C code generation. The module is never imported, and no `.c` files are written.
+The parser-backed directive runs Cython's parser and analysis stages on the source files
+and stops before C code generation. The module is never imported, and no `.c` files are
+written. It documents these declarations:
+
+| Declaration                                             | Domain object type                 |
+| ------------------------------------------------------- | ---------------------------------- |
+| `cdef`, `cpdef`, and Python `def` functions and methods | `cython:function`                  |
+| Extension types (`cdef class`)                          | `cython:type`                      |
+| Python classes                                          | `cython:class`                     |
+| Python exception classes                                | `cython:exception`                 |
+| Fields of extension types, structs, and unions          | `cython:field`                     |
+| Properties of extension types and Python classes        | `cython:property`                  |
+| Module-level `cdef` variables                           | `cython:data`                      |
+| Structs and unions                                      | `cython:struct`, `cython:union`    |
+| Enums and their values                                  | `cython:enum`, `cython:enumerator` |
+| `ctypedef` types                                        | `cython:ctypedef`                  |
+
+Python functions and classes come from the `.pyx`. When a module has a `.pxd`, it is the
+module's C API: C declarations that appear only in the `.pyx` (`cdef` variables, structs,
+enums, ctypedefs) are private to the module and are not documented.
 
 `autocython` works like autodoc's `automodule`. Without options it renders only the
 module docstring; `:members:` adds the documented public members:
@@ -69,15 +84,93 @@ decisions.
 Members are sorted at each level: the module's members, and inside each class, that
 class's members.
 
-| `:member-order:` | Order                                                                 |
-| ---------------- | --------------------------------------------------------------------- |
-| `alphabetical`   | By name (the default)                                                 |
-| `bysource`       | In source order                                                       |
-| `groupwise`      | Classes, then functions, then methods, then fields; by name in groups |
+| `:member-order:` | Order                                                |
+| ---------------- | ---------------------------------------------------- |
+| `alphabetical`   | By name (the default)                                |
+| `bysource`       | In source order                                      |
+| `groupwise`      | By group, then by name inside each group (see below) |
+
+The `groupwise` groups follow autodoc: exceptions; classes and C types (structs, unions,
+enums, and ctypedefs); functions; module data (variables and values of anonymous enums);
+methods; and attributes (fields, properties, and enum values).
 
 Without `:member-order:`, the order is `autodoc_member_order` when autodoc is loaded and
 `cython_inherit_autodoc_defaults` is `True`, otherwise `alphabetical`; see
 [Configuration](configuration.md).
+
+## Doc Comments
+
+Cython keeps no docstrings for most C declarations. Document them with `#:` comments, as
+autodoc does for module attributes:
+
+```cython
+#: Largest number of samples one series holds.
+cdef int MAX_SAMPLES
+
+cdef struct Sample:
+    double value  #: The measured value.
+    long time  #: Seconds since the epoch.
+```
+
+- A comment is a block of `#:` lines directly above the declaration, or a trailing `#:`
+  on the declaration's own line. A trailing comment wins over a block above it.
+- A blank line or a plain `#` comment between the block and the declaration breaks the
+  link.
+- A docstring wins over a comment. Enums and `cdef class` attributes may have a string
+  docstring after the declaration.
+- Comments apply to module variables, structs, unions, enums, enum values, ctypedefs, and
+  fields.
+
+## C Types
+
+Structs, unions, enums, and ctypedefs are module members like functions and classes.
+Their fields and enum values always render with them: the visibility options do not
+filter them, but `:exclude-members:` and `cython-skip-member` handlers do. Each field and
+value shows its type or value (`double Sample.value`, `Unit.METRE = 1`).
+
+The values of an anonymous `cdef enum:` have no enclosing type, so they are module
+members (`cython:enumerator` targets named `module.VALUE`). C++ `cpdef enum class`
+declarations are not supported and are skipped.
+
+## Properties and Exceptions
+
+Properties render as `cython:property` with the getter's docstring and return
+annotation. The parser detects:
+
+- `@property` getters, with their `.setter` and `.deleter` accessors (one property);
+- the legacy `property name:` block of a `cdef class`;
+- `functools.cached_property`.
+
+An assignment such as `x = property(f)` is not detected. `cdef public` and `cdef
+readonly` attributes stay fields.
+
+A Python class that derives from an exception renders as `cython:exception`. The bases
+recognized are builtin exceptions, exception classes of the same module, and cimported
+`cdef class` types that derive from an exception. A base imported from another Python
+module is not resolved, so its subclasses stay classes. A `cdef class` that derives from
+an exception stays an extension type.
+
+## Module Targets and the Module Index
+
+`autocython` and its alias `cython:automodule` start with a `cython:module` target for
+the module, so `` :cython:mod:`package.geometry` `` links to it. The options
+`:synopsis:`, `:platform:`, and `:deprecated:` describe the module in the Cython Module
+Index:
+
+```rst
+.. cython:automodule:: package.geometry
+   :members:
+   :synopsis: Points and polygons.
+```
+
+Documenting a module twice warns `Duplicate Cython target ... (module)`; add `:no-index:`
+to the second directive. Write `cython:module` by hand to register a module without
+rendering it.
+
+The index page is `cython-modindex`, like Python's `py-modindex`. Link to it with
+`` {ref}`cython-modindex` `` in a MyST page or `` :ref:`cython-modindex` `` in
+reStructuredText, or add `cython-modindex` to a toctree. It is not written when no module
+is registered.
 
 ## Classes and Inheritance
 
@@ -266,8 +359,8 @@ cross-references should continue to use names such as `package.geometry.Point.di
 
 ## Cross-References
 
-The `cython` domain provides function, Python class, extension type, and field targets.
-Link to fully qualified names with these roles:
+The `cython` domain provides a target for every documented declaration. Link to fully
+qualified names with these roles:
 
 ```rst
 See :cython:func:`package.geometry.distance`,
@@ -275,6 +368,20 @@ See :cython:func:`package.geometry.distance`,
 :cython:type:`package.geometry.Point`, and
 :cython:field:`package.geometry.Point.x`.
 ```
+
+| Role                                                              | Links to                                               |
+| ----------------------------------------------------------------- | ------------------------------------------------------ |
+| `cython:mod`                                                      | Modules                                                |
+| `cython:func`                                                     | Functions and methods                                  |
+| `cython:class`                                                    | Python classes and exceptions                          |
+| `cython:exc`                                                      | Exceptions                                             |
+| `cython:type`                                                     | Extension types, structs, unions, enums, and ctypedefs |
+| `cython:struct`, `cython:union`, `cython:enum`, `cython:ctypedef` | That C type only                                       |
+| `cython:field`                                                    | Fields                                                 |
+| `cython:prop`                                                     | Properties                                             |
+| `cython:attr`                                                     | Fields and properties                                  |
+| `cython:data`                                                     | Module variables                                       |
+| `cython:enumerator`                                               | Enum values                                            |
 
 Duplicate targets and unresolved or ambiguous references produce Sphinx warnings.
 
@@ -292,9 +399,16 @@ text needs it, use the single-object directives of the `cython` domain:
 .. cython:automethod:: package.geometry.Point.norm
 ```
 
-- `cython:autofunction` documents one module-level function.
-- `cython:automethod` documents one method of an extension type or Python class.
-- `cython:autoclass` documents one extension type or Python class.
+| Directive              | Documents                                                                  |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `cython:autofunction`  | One module-level function                                                  |
+| `cython:automethod`    | One method of an extension type or Python class                            |
+| `cython:autoclass`     | One extension type, Python class, or exception                             |
+| `cython:autoexception` | One exception class; the same options as `cython:autoclass`                |
+| `cython:autodata`      | One module variable, or one value of an anonymous enum                     |
+| `cython:autoattribute` | One field of a class, struct, or union, or one value of a named enum       |
+| `cython:autoproperty`  | One property                                                               |
+| `cython:autotype`      | One struct, union, enum, or ctypedef, always with all its fields or values |
 
 The argument is the exact dotted name of the declaration. The extension finds the module
 as the longest leading part of the name that has a `.pxd` or `.pyx` source. Name the
@@ -312,7 +426,7 @@ accepts the same member options and defaults as `autocython`, plus `:class-doc-f
 see Classes and Inheritance. The named target itself is always rendered, even when it is
 private, undocumented, or `extern`.
 
-All three accept `:signature-style:`, `:no-index:`, `:no-index-entry:`, and directive
+All of them accept `:signature-style:`, `:no-index:`, `:no-index-entry:`, and directive
 content, which is rendered inside the documented object after its docstring. They report
 diagnostics and rebuild with their sources exactly as `autocython` does. In a MyST page,
 write them as fenced blocks:
@@ -327,7 +441,7 @@ A missing target or a target of the wrong kind, such as a field given to
 `cython:automethod`, produces one warning at the directive, and nothing is rendered. Each
 declaration can be documented once; do not combine a single-object directive with an
 `autocython` call that already renders the same declaration. The
-[Live Example](example.rst) shows all three directives.
+[Live Example](example.rst) shows them.
 
 ## Use with Sphinx autodoc
 

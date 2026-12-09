@@ -57,13 +57,22 @@ def setup(app):
   found (a link when that base is documented, else plain text), as is when it contains
   reStructuredText (a backquote), and otherwise as a `:py:class:` reference.
 
-| Declaration                    | `what`      |
-| ------------------------------ | ----------- |
-| Module docstring               | `module`    |
-| Extension type or Python class | `class`     |
-| Module-level function          | `function`  |
-| Method                         | `method`    |
-| Field                          | `attribute` |
+| Declaration                                    | `what`      |
+| ---------------------------------------------- | ----------- |
+| Module docstring                               | `module`    |
+| Extension type or Python class                 | `class`     |
+| Struct, union, or enum                         | `class`     |
+| Exception class                                | `exception` |
+| Module-level function                          | `function`  |
+| Method                                         | `method`    |
+| Field, or value of a named enum                | `attribute` |
+| Property                                       | `property`  |
+| Module variable, or value of an anonymous enum | `data`      |
+| `ctypedef`                                     | `type`      |
+
+These are autodoc's names, so a handler written for autodoc sees a struct or enum as the
+class that owns its fields or values. For `cython-skip-member`, the parent of a field or
+enum value is `class`.
 
 ## Order of Handlers
 

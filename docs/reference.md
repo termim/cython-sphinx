@@ -96,8 +96,9 @@ rendered inside the documented object.
 | `no-<option>`       | `cython:autoclass`, `cython:autoexception` | Flag                                 | Off                          | Cancel the default of the named option; also `no-class-doc-from`             |
 
 The named target is always rendered, even when it is private or `extern`; the visibility
-options filter only the members of `cython:autoclass`. A missing target or a target of the
-wrong kind produces one warning, and nothing is rendered.
+options filter only the members of `cython:autoclass` and `cython:autoexception`.
+`cython:autotype` always renders every field or enum value of its type. A missing target
+or a target of the wrong kind produces one warning, and nothing is rendered.
 
 ## `cython` Domain Directives
 
@@ -131,6 +132,10 @@ as reStructuredText:
 | `no-index`       | Flag  | Render the content without a target or index entry |
 | `no-index-entry` | Flag  | Keep the target but add no general index entry     |
 | `noindex`        | Flag  | Alias of `no-index`                                |
+
+Registered modules are listed on the Cython Module Index page, `cython-modindex`
+(reference it with `` :ref:`cython-modindex` `` or add it to a toctree). The page is not
+written when no module is registered.
 
 The other directives accept the `display-name` option, which sets the visible label while
 the target keeps the fully qualified name, plus Sphinx's standard object description
