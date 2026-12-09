@@ -26,9 +26,11 @@ from cython_sphinx_plugin.services.inheritance import (
     inherited_members as inherited_members_of,
     is_c_type,
     is_class,
+    is_python_visible,
     short_name,
     unresolved_base_issue,
 )
+from cython_sphinx_plugin.services.imported_members import imported_declarations
 from cython_sphinx_plugin.services.source_resolver import (
     ModuleResolution,
     ModuleSources,
@@ -41,7 +43,9 @@ ObjectKind = Literal[
     "class", "method", "function", "data", "attribute", "property", "exception", "type"
 ]
 MemberOrder = Literal["alphabetical", "bysource", "groupwise"]
-SkipReason = Literal["excluded", "extern", "undocumented", "private", "special"]
+SkipReason = Literal[
+    "excluded", "extern", "undocumented", "private", "special", "not-in-all"
+]
 ParentKind = Literal["module", "class"]
 
 logger = logging.getLogger(__name__)
@@ -101,6 +105,9 @@ class MemberOptions:
     # The option without a value is ``frozenset({"object"})``.
     inherited_members: frozenset[str] | None = None
     show_inheritance: bool = False
+    # Module directives only: ignore the module's ``__all__``; document imported names.
+    ignore_module_all: bool = False
+    imported_members: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,10 +170,20 @@ def document_cython_module(
         return _unresolved_documentation(module_name, resolution.issues)
 
     parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
-    resolver = BaseResolver(module_name, parsed.declarations, search_paths)
+    resolver = BaseResolver(
+        module_name, parsed.declarations, search_paths, parsed=parsed
+    )
+    module_declarations, module_all = _module_declarations(
+        module_name, parsed, options, resolver
+    )
     sources: dict[str, DocstringSource] = {}
     declarations, scope = _module_inheritance_scope(
-        parsed.declarations, options, resolver, sources, inherit_docstrings
+        module_declarations,
+        options,
+        resolver,
+        sources,
+        inherit_docstrings,
+        module_all=module_all,
     )
     inheritance = _apply_inheritance(
         module_name,
@@ -177,10 +194,50 @@ def document_cython_module(
         inherit_docstrings=inherit_docstrings,
         sources=sources,
     )
-    selection = _select_module_members(inheritance.declarations, options)
+    selection = _select_module_members(
+        inheritance.declarations, options, module_all=module_all
+    )
     return _parsed_documentation(
         module_name, resolution, parsed, inheritance.annotate(selection, options)
     )
+
+
+def hides_value(declaration: Declaration) -> bool:
+    """Return whether the docstring has a ``:meta hide-value:`` field."""
+    _, meta = _split_meta_fields(declaration.docstring)
+    return "hide-value" in meta
+
+
+def _module_declarations(
+    module_name: str,
+    parsed: ModuleParseResult,
+    options: MemberOptions,
+    resolver: BaseResolver,
+) -> tuple[tuple[Declaration, ...], tuple[str, ...] | None]:
+    """Return the module's declarations with the wanted imports, and its ``__all__``.
+
+    An imported name is documented when ``imported-members`` is set, when ``__all__``
+    lists it, or when ``:members:`` names it, as in autodoc.
+    """
+    module_all = None if options.ignore_module_all else parsed.module_all
+    members = options.members
+
+    def wanted(name: str) -> bool:
+        if isinstance(members, _All):
+            return options.imported_members or (
+                module_all is not None and name in module_all
+            )
+        return members is not None and name in members
+
+    imported = imported_declarations(module_name, parsed, wanted, resolver)
+    resolver.add_declarations(imported)
+    logger.debug(
+        "Module %s: __all__ %s; imported declarations %s",
+        module_name,
+        module_all,
+        [item.qualified_name for item in imported],
+    )
+    return (*parsed.declarations, *imported), module_all
 
 
 def document_cython_object(
@@ -382,6 +439,8 @@ def _module_inheritance_scope(
     resolver: BaseResolver,
     sources: dict[str, DocstringSource],
     inherit_docstrings: bool,
+    *,
+    module_all: tuple[str, ...] | None = None,
 ) -> tuple[tuple[Declaration, ...], frozenset[str]]:
     """Return the declarations and the classes that can be rendered.
 
@@ -393,14 +452,16 @@ def _module_inheritance_scope(
     public), and selection runs again only when that happened.
     """
     undocumented = replace(options, undoc_members=True)
-    selection = _select_module_members(declarations, undocumented)
+    selection = _select_module_members(declarations, undocumented, module_all=module_all)
     if inherit_docstrings:
         inherited = _with_private_class_docstrings(
             declarations, selection, resolver, sources
         )
         if inherited is not declarations:
             declarations = inherited
-            selection = _select_module_members(declarations, undocumented)
+            selection = _select_module_members(
+                declarations, undocumented, module_all=module_all
+            )
     kept = rendered_entries(selection.entries, lambda entry: entry.default_skip)
     names = frozenset(
         entry.declaration.qualified_name for entry in kept if is_class(entry.declaration)
@@ -601,6 +662,8 @@ def _inherited_member_docstring(
 def _select_module_members(
     declarations: tuple[Declaration, ...],
     options: MemberOptions,
+    *,
+    module_all: tuple[str, ...] | None = None,
 ) -> _Selection:
     members = options.members
     if members is None:
@@ -609,8 +672,10 @@ def _select_module_members(
     c_types = _c_type_names(declarations)
     if isinstance(members, _All):
         candidates = [(item, False) for item in declarations]
-        entries = _member_entries(candidates, options, c_types)
-        return _Selection(entries=_order_entries(entries, options.member_order))
+        entries = _member_entries(candidates, options, c_types, module_all=module_all)
+        return _Selection(
+            entries=_order_entries(entries, options.member_order, module_all=module_all)
+        )
 
     listed = {
         item.qualified_name
@@ -639,7 +704,9 @@ def _select_module_members(
         unmatched,
     )
     entries = _order_entries(
-        _member_entries(candidates, options, c_types), options.member_order
+        _member_entries(candidates, options, c_types),
+        options.member_order,
+        module_all=module_all,
     )
     return _Selection(entries=entries, unmatched_members=unmatched)
 
@@ -653,13 +720,17 @@ def _member_entries(
     candidates: list[tuple[Declaration, bool]],
     options: MemberOptions,
     c_types: frozenset[str],
+    *,
+    module_all: tuple[str, ...] | None = None,
 ) -> tuple[DocumentationEntry, ...]:
     entries = []
     for declaration, listed in candidates:
         if declaration.member_parent in c_types:
             reason = _c_type_member_reason(declaration, options)
         else:
-            reason = _skip_reason(declaration, options, listed=listed)
+            reason = _skip_reason(
+                declaration, options, listed=listed, module_all=module_all
+            )
         parent_kind: ParentKind = (
             "module" if declaration.member_parent is None else "class"
         )
@@ -708,9 +779,22 @@ def _skip_reason(
     options: MemberOptions,
     *,
     listed: bool,
+    module_all: tuple[str, ...] | None = None,
 ) -> SkipReason | None:
-    """Classify a member like autodoc's ``_should_keep_member``; None keeps it."""
+    """Classify a member like autodoc's ``_should_keep_member``; None keeps it.
+
+    With a module ``__all__``, a Python-visible module member it does not list is
+    skipped first; C-level declarations are not affected.
+    """
     name = short_name(declaration.qualified_name)
+    if (
+        module_all is not None
+        and declaration.member_parent is None
+        and is_python_visible(declaration)
+        and name not in module_all
+    ):
+        logger.debug("Skipping %s: not in __all__", declaration.qualified_name)
+        return "not-in-all"
     if name in options.exclude_members:
         return "excluded"
     if declaration.visibility == "extern" and not options.extern_members:
@@ -769,11 +853,17 @@ _GROUP_RANKS: dict[str, int] = {
 def _order_entries(
     entries: tuple[DocumentationEntry, ...],
     member_order: MemberOrder,
+    *,
+    module_all: tuple[str, ...] | None = None,
 ) -> tuple[DocumentationEntry, ...]:
     """Order each level of the class tree; members follow their class depth-first.
 
-    The tree comes from ``member_parent``, not from adjacency in parser output.
+    The tree comes from ``member_parent``, not from adjacency in parser output. In
+    ``bysource`` order, module members listed in ``__all__`` come first in its order.
     """
+    all_ranks: dict[str, int] = {}
+    for rank, name in enumerate(module_all or ()):
+        all_ranks.setdefault(name, rank)
     names = {entry.declaration.qualified_name for entry in entries}
     # Fields and enum values are part of their C type's definition: keep them in order.
     c_types = {
@@ -788,6 +878,9 @@ def _order_entries(
 
     def key(item: tuple[int, DocumentationEntry]) -> tuple[int, str, int]:
         index, entry = item
+        if member_order == "bysource" and all_ranks and entry.declaration.member_parent is None:
+            name = short_name(entry.declaration.qualified_name)
+            return (all_ranks.get(name, len(module_all or ())), "", index)
         if member_order == "bysource" or entry.declaration.member_parent in c_types:
             return (0, "", index)
         name = short_name(entry.declaration.qualified_name)

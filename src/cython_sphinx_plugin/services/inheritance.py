@@ -8,7 +8,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from cython_sphinx_plugin.cython_core.model import ClassBase, Declaration
+from cython_sphinx_plugin.cython_core.model import (
+    ClassBase,
+    Declaration,
+    ModuleParseResult,
+)
 from cython_sphinx_plugin.cython_core.parser import parse_module_sources
 from cython_sphinx_plugin.services.source_resolver import (
     ResolutionIssue,
@@ -65,6 +69,19 @@ def has_members(declaration: Declaration) -> bool:
     return is_class(declaration) or is_c_type(declaration)
 
 
+_PYTHON_FUNCTION_PREFIXES = ("def ", "async def ", "cpdef ")
+
+
+def is_python_visible(declaration: Declaration) -> bool:
+    """Return whether Python code can import the declaration, so ``__all__`` applies to it."""
+    signature = declaration.signature or ""
+    if is_class(declaration):
+        return True
+    if declaration.kind == "function":
+        return signature.startswith(_PYTHON_FUNCTION_PREFIXES)
+    return declaration.kind == "enum" and signature.startswith("cpdef ")
+
+
 def short_name(qualified_name: str) -> str:
     """Return the last component of a dotted name."""
     return qualified_name.rsplit(".", maxsplit=1)[-1]
@@ -81,9 +98,14 @@ class BaseResolver:
         module_name: str,
         declarations: tuple[Declaration, ...],
         search_paths: SourceSearchPaths,
+        *,
+        parsed: ModuleParseResult | None = None,
     ) -> None:
         self._search_paths = search_paths
         self._modules: dict[str, tuple[Declaration, ...] | None] = {}
+        self._parsed: dict[str, ModuleParseResult | None] = {}
+        if parsed is not None:
+            self._parsed[module_name] = parsed
         self._classes: dict[str, Declaration] = {}
         self._members: dict[str, list[Declaration]] = {}
         self._source_files: set[Path] = set()
@@ -94,6 +116,16 @@ class BaseResolver:
     def source_files(self) -> tuple[Path, ...]:
         """Source files read to resolve bases from other modules."""
         return tuple(sorted(self._source_files))
+
+    def module_parse(self, module_name: str) -> ModuleParseResult | None:
+        """Return the parse result of a module, parsing it once; None if not found."""
+        self._load_module(module_name)
+        return self._parsed.get(module_name)
+
+    def add_declarations(self, declarations: Iterable[Declaration]) -> None:
+        """Register more classes and members, such as imported ones, for lookup."""
+        for declaration in declarations:
+            self._register(declaration)
 
     def resolve(self, base: ClassBase) -> ResolvedBase:
         """Return the Cython declaration of ``base``, or its name when unresolved."""
@@ -161,6 +193,7 @@ class BaseResolver:
             logger.debug("Base module cache hit for %s", module_name)
             return
         self._modules[module_name] = None
+        self._parsed.setdefault(module_name, None)
         resolution = resolve_module_source(
             module_name, self._search_paths, search_include_dirs=True
         )
@@ -179,6 +212,7 @@ class BaseResolver:
                 diagnostic.message,
             )
         self._source_files.update(parsed.source_files)
+        self._parsed[module_name] = parsed
         logger.debug(
             "Parsed base module %s: %d declarations from %s",
             module_name,
@@ -192,12 +226,13 @@ class BaseResolver:
     ) -> None:
         self._modules[module_name] = declarations
         for declaration in declarations:
-            if is_class(declaration):
-                self._classes.setdefault(declaration.qualified_name, declaration)
-            if declaration.member_parent is not None:
-                self._members.setdefault(declaration.member_parent, []).append(
-                    declaration
-                )
+            self._register(declaration)
+
+    def _register(self, declaration: Declaration) -> None:
+        if is_class(declaration):
+            self._classes.setdefault(declaration.qualified_name, declaration)
+        if declaration.member_parent is not None:
+            self._members.setdefault(declaration.member_parent, []).append(declaration)
 
 
 def linearize(

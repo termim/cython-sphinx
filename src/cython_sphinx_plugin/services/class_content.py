@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from cython_sphinx_plugin.cython_core.model import Declaration
+from cython_sphinx_plugin.cython_core.signatures import format_parameters
 from cython_sphinx_plugin.services.cython_documentation_service import (
     ALL,
     MemberSelection,
@@ -65,26 +66,52 @@ def _constructor_kind(class_declaration: Declaration) -> str:
     return class_declaration.kind
 
 
-def constructor_parameters(
+def constructor(
     class_declaration: Declaration, members: Iterable[Declaration]
-) -> str | None:
-    """Return the constructor parameters without ``self``/``cls``; None if none."""
+) -> Declaration | None:
+    """Return the first constructor with a signature, in autodoc's lookup order."""
     by_name = _members_by_short_name(members)
     for name in _CONSTRUCTORS.get(_constructor_kind(class_declaration), ()):
         member = by_name.get(name)
         if member is None or not member.signature:
             continue
-        parameters = _parameter_text(member.signature)
-        if parameters is None:
-            logger.debug("Cannot read the parameters of %s", member.qualified_name)
-            continue
-        result = ", ".join(_without_receiver(split_top_level(parameters)))
-        logger.debug(
-            "Constructor of %s: %s (%r)", class_declaration.qualified_name, name, result
-        )
-        return result
+        logger.debug("Constructor of %s: %s", class_declaration.qualified_name, name)
+        return member
     logger.debug("No constructor found for %s", class_declaration.qualified_name)
     return None
+
+
+def constructor_parameters(
+    class_declaration: Declaration,
+    members: Iterable[Declaration],
+    *,
+    typed: bool = True,
+) -> str | None:
+    """Return the constructor parameters without ``self``/``cls``; None if none."""
+    member = constructor(class_declaration, members)
+    if member is None:
+        return None
+    if member.parameters is not None:
+        parameters = member.parameters
+        if parameters and parameters[0].kind not in _STAR_KINDS:
+            parameters = parameters[1:]
+        result = format_parameters(parameters, typed=typed)
+    else:
+        text = _parameter_text(member.signature or "")
+        if text is None:
+            logger.debug("Cannot read the parameters of %s", member.qualified_name)
+            return None
+        result = ", ".join(_without_receiver(split_top_level(text)))
+    logger.debug(
+        "Constructor parameters of %s (typed=%s): %r",
+        class_declaration.qualified_name,
+        typed,
+        result,
+    )
+    return result
+
+
+_STAR_KINDS = frozenset({"var_positional", "var_keyword"})
 
 
 def class_docstring(
