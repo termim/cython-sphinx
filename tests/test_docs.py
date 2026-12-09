@@ -12,8 +12,16 @@ from unittest.mock import MagicMock
 from sphinx.directives import ObjectDescription
 
 from cython_sphinx_plugin.sphinx.config import register_config
-from cython_sphinx_plugin.sphinx.directives import AUTO_OBJECT_DIRECTIVES, AutoCython
-from cython_sphinx_plugin.sphinx.domains import CythonDomain, CythonObjectDescription
+from cython_sphinx_plugin.sphinx.directives import (
+    AUTO_MODULE_DIRECTIVES,
+    AUTO_OBJECT_DIRECTIVES,
+    AutoCython,
+)
+from cython_sphinx_plugin.sphinx.domains import (
+    CythonDomain,
+    CythonModuleDirective,
+    CythonObjectDescription,
+)
 from support import (
     PROJECT_ROOT,
     SOURCE_ROOT,
@@ -71,7 +79,9 @@ def _registered_names() -> dict[str, set[str]]:
     )
     return {
         "autocython options": set(AutoCython.option_spec),
-        "cython:auto* directives": {f"cython:{name}" for name in AUTO_OBJECT_DIRECTIVES},
+        "cython:auto* directives": {
+            f"cython:{name}" for name in (*AUTO_OBJECT_DIRECTIVES, *AUTO_MODULE_DIRECTIVES)
+        },
         "cython:auto* options": {
             option
             for directive in AUTO_OBJECT_DIRECTIVES.values()
@@ -81,6 +91,7 @@ def _registered_names() -> dict[str, set[str]]:
         "domain directives": {f"cython:{name}" for name in CythonDomain.directives},
         "domain roles": {f"cython:{name}" for name in CythonDomain.roles},
         "description options": own_options,
+        "cython:module options": set(CythonModuleDirective.option_spec),
         "config values": {call.args[0] for call in app.add_config_value.call_args_list},
     }
 

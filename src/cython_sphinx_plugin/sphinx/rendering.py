@@ -25,6 +25,7 @@ from cython_sphinx_plugin.services.inheritance import (
     is_class,
     short_name,
 )
+from cython_sphinx_plugin.sphinx.domains import NAME_SEPARATORS
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     event_what,
@@ -54,8 +55,7 @@ KIND_DIRECTIVES = {
 _ATTRIBUTE_KINDS = frozenset({"field", "property", "enumerator"})
 # autodoc's ``data`` and ``type``: docstrings are never scanned for a signature.
 _UNSCANNED_KINDS = frozenset({"variable", "ctypedef", "struct", "union", "enum"})
-# The separator after the name in a signature: ``property x: int``, ``RED = 1``.
-_NAME_SEPARATORS = {"property": ":", "enumerator": " = "}
+
 
 
 @dataclass(frozen=True)
@@ -455,14 +455,16 @@ def _qualified_signature(declaration: Declaration) -> str:
         prefix = head[: -len(name)]
         return f"{prefix}{declaration.qualified_name}({arguments}"
 
-    separator = _NAME_SEPARATORS.get(declaration.kind)
+    # The object type of these kinds has the same name as the kind.
+    separator = NAME_SEPARATORS.get(declaration.kind)
     head, found, tail = signature.partition(separator) if separator else (signature, "", "")
-    if not head.split():
+    name_part = head.rstrip()
+    if not name_part.split():
         raise ValueError(f"{declaration.kind} signature has no name.")
-    parts = head.rsplit(maxsplit=1)
+    parts = name_part.rsplit(maxsplit=1)
     qualified = (
         declaration.qualified_name
         if len(parts) == 1
         else f"{parts[0]} {declaration.qualified_name}"
     )
-    return f"{qualified}{found}{tail}"
+    return f"{qualified}{head[len(name_part):]}{found}{tail}"

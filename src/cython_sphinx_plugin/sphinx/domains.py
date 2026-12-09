@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Set
+from collections.abc import Iterable, Iterator, Set
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -14,10 +14,11 @@ from sphinx.addnodes import pending_xref
 from sphinx.application import Sphinx
 from sphinx.builders import Builder
 from sphinx.directives import ObjectDescription
-from sphinx.domains import Domain, ObjType
+from sphinx.domains import Domain, Index, IndexEntry, ObjType
 from sphinx.environment import BuildEnvironment
 from sphinx.roles import XRefRole
 from sphinx.util import logging
+from sphinx.util.docutils import SphinxDirective
 from sphinx.util.nodes import make_refnode
 from sphinx.util.typing import OptionSpec
 
@@ -33,6 +34,18 @@ class CythonObject:
     signature: str
     docname: str
     anchor: str
+
+
+@dataclass(frozen=True)
+class CythonModule:
+    """A documented Cython module and its module-index data."""
+
+    name: str
+    docname: str
+    anchor: str
+    synopsis: str
+    platform: str
+    deprecated: bool
 
 
 class CythonObjectDescription(ObjectDescription[str]):
@@ -164,10 +177,103 @@ class CythonObjectDescription(ObjectDescription[str]):
         return signature
 
 
+class CythonModuleDirective(SphinxDirective):
+    """Register a Cython module target, like Python's ``py:module``."""
+
+    has_content = True
+    required_arguments = 1
+    optional_arguments = 0
+    final_argument_whitespace = False
+    option_spec: ClassVar[OptionSpec] = {
+        "synopsis": directives.unchanged,
+        "platform": directives.unchanged,
+        "deprecated": directives.flag,
+        "no-index": directives.flag,
+        "no-index-entry": directives.flag,
+        "noindex": directives.flag,
+    }
+
+    def run(self) -> list[nodes.Node]:
+        if "noindex" in self.options:
+            self.options.setdefault("no-index", None)
+        name = self.arguments[0].strip()
+        if not name or not all(part.isidentifier() for part in name.split(".")):
+            logger.warning(
+                "Invalid Cython module name %r.", name, location=self.get_location()
+            )
+            return []
+        content = self.parse_content_to_nodes(allow_section_headings=True)
+        if "no-index" in self.options:
+            logger.debug("Cython module %s is not indexed (no-index)", name)
+            return content
+
+        domain = self.env.domains[CythonDomain.name]
+        anchor = _target_id("module", name, "")
+        target = nodes.target("", "", ids=[anchor], ismod=True)
+        self.set_source_info(target)
+        self.state.document.note_explicit_target(target)
+        if domain.note_object(name, "module", "", anchor, target):
+            domain.note_module(
+                name,
+                anchor,
+                synopsis=self.options.get("synopsis", ""),
+                platform=self.options.get("platform", ""),
+                deprecated="deprecated" in self.options,
+            )
+        result: list[nodes.Node] = []
+        if "no-index-entry" not in self.options:
+            result.append(
+                addnodes.index(
+                    entries=[("single", f"{name} (module)", anchor, "", None)]
+                )
+            )
+        return [*result, target, *content]
+
+
+class CythonModuleIndex(Index):
+    """The Cython Module Index: documented modules with synopsis and platform.
+
+    A deliberate simplification of Python's module index: one flat list grouped by
+    first letter, without submodule nesting or ``modindex_common_prefix``.
+    """
+
+    name = "modindex"
+    localname = "Cython Module Index"
+    shortname = "modules"
+
+    def generate(
+        self, docnames: Iterable[str] | None = None
+    ) -> tuple[list[tuple[str, list[IndexEntry]]], bool]:
+        wanted = set(docnames) if docnames is not None else None
+        modules = sorted(
+            (
+                module
+                for module in self.domain.modules.values()
+                if wanted is None or module.docname in wanted
+            ),
+            key=lambda module: module.name.lower(),
+        )
+        content: dict[str, list[IndexEntry]] = {}
+        for module in modules:
+            content.setdefault(module.name[0].lower(), []).append(
+                IndexEntry(
+                    module.name,
+                    0,
+                    module.docname,
+                    module.anchor,
+                    module.platform,
+                    "Deprecated" if module.deprecated else "",
+                    module.synopsis,
+                )
+            )
+        logger.debug("Generated the Cython module index with %d module(s)", len(modules))
+        return sorted(content.items()), False
+
+
 # Object types whose signature may carry constructor parameters.
 _CLASS_TYPES = frozenset({"class", "type", "exception"})
 # The separator after the name in signatures such as ``property x: int``, ``RED = 1``.
-_NAME_SEPARATORS: dict[str, str] = {"field": ":", "property": ":", "enumerator": "="}
+NAME_SEPARATORS: dict[str, str] = {"field": ":", "property": ":", "enumerator": "="}
 # The role of the Bases line; an undocumented base is not a broken reference.
 _BASE_ROLE = "base"
 
@@ -177,9 +283,10 @@ class CythonDomain(Domain):
 
     name = "cython"
     label = "Cython"
-    data_version = 1
-    initial_data: ClassVar[dict[str, Any]] = {"objects": {}}
+    data_version = 2
+    initial_data: ClassVar[dict[str, Any]] = {"objects": {}, "modules": {}}
     object_types = {
+        "module": ObjType("Cython module", "mod"),
         "function": ObjType("Cython function", "func"),
         "class": ObjType("Python class", "class", "base"),
         "type": ObjType("Cython extension type", "type", "base"),
@@ -193,8 +300,12 @@ class CythonDomain(Domain):
         "ctypedef": ObjType("C typedef", "ctypedef", "type"),
         "exception": ObjType("Python exception", "exc", "class", "base"),
     }
-    directives = {name: CythonObjectDescription for name in object_types}
+    directives = {
+        **{name: CythonObjectDescription for name in object_types if name != "module"},
+        "module": CythonModuleDirective,
+    }
     roles = {
+        "mod": XRefRole(),
         "func": XRefRole(fix_parens=True),
         "class": XRefRole(),
         "type": XRefRole(),
@@ -213,9 +324,38 @@ class CythonDomain(Domain):
         "base": XRefRole(),
     }
 
+    indices = [CythonModuleIndex]
+
     @property
     def objects(self) -> dict[str, CythonObject]:
         return self.data.setdefault("objects", {})
+
+    @property
+    def modules(self) -> dict[str, CythonModule]:
+        return self.data.setdefault("modules", {})
+
+    def note_module(
+        self,
+        name: str,
+        anchor: str,
+        *,
+        synopsis: str,
+        platform: str,
+        deprecated: bool,
+    ) -> None:
+        """Store the module-index data of a module whose target is registered."""
+        docname = self.env.current_document.docname
+        self.modules[name] = CythonModule(
+            name, docname, anchor, synopsis, platform, deprecated
+        )
+        logger.debug(
+            "Registered Cython module %s in %s (synopsis=%r, platform=%r, deprecated=%s)",
+            name,
+            docname,
+            synopsis,
+            platform,
+            deprecated,
+        )
 
     def note_object(
         self,
@@ -269,6 +409,12 @@ class CythonDomain(Domain):
         logger.debug(
             "Purged %d Cython domain object(s) from %s", len(stale_keys), docname
         )
+        stale_modules = [
+            name for name, module in self.modules.items() if module.docname == docname
+        ]
+        for name in stale_modules:
+            del self.modules[name]
+        logger.debug("Purged %d Cython module(s) from %s", len(stale_modules), docname)
 
     def merge_domaindata(
         self, docnames: Set[str], otherdata: dict[str, Any]
@@ -301,6 +447,28 @@ class CythonDomain(Domain):
             self.objects[key] = obj
             merged_count += 1
         logger.debug("Merged %d Cython domain object(s)", merged_count)
+        self._merge_modules(docnames, otherdata)
+
+    def _merge_modules(self, docnames: Set[str], otherdata: dict[str, Any]) -> None:
+        """Merge module-index data; a duplicate already warned through ``objects``."""
+        other_modules = otherdata.get("modules", {})
+        if not isinstance(other_modules, dict):
+            raise TypeError("Invalid Cython domain data: 'modules' must be a mapping.")
+        merged_count = 0
+        for name, module in other_modules.items():
+            if not isinstance(module, CythonModule):
+                raise TypeError("Invalid Cython domain data: unexpected module record.")
+            if module.docname not in docnames:
+                continue
+            existing = self.modules.get(name)
+            if existing is not None and existing.docname != module.docname:
+                logger.debug(
+                    "Skipping duplicate Cython module %s from %s", name, module.docname
+                )
+                continue
+            self.modules[name] = module
+            merged_count += 1
+        logger.debug("Merged %d Cython module(s)", merged_count)
 
     def resolve_xref(
         self,
@@ -395,7 +563,7 @@ class CythonDomain(Domain):
                 obj.object_type,
                 obj.docname,
                 obj.anchor,
-                1,
+                0 if obj.object_type == "module" else 1,
             )
         logger.debug("Finished enumerating Cython domain objects")
 
@@ -433,8 +601,8 @@ def _qualified_name(signature: str, object_type: str) -> str:
         prefix = signature.split("(", maxsplit=1)[0]
     elif object_type in _CLASS_TYPES:
         prefix = signature.split("(", maxsplit=1)[0]
-    elif object_type in _NAME_SEPARATORS:
-        separator = _NAME_SEPARATORS[object_type]
+    elif object_type in NAME_SEPARATORS:
+        separator = NAME_SEPARATORS[object_type]
         logger.debug("Cython %s name ends at %r", object_type, separator)
         prefix = signature.split(separator, maxsplit=1)[0]
 
@@ -458,8 +626,8 @@ def _signature_with_display_name(
 ) -> str:
     if object_type == "function" or object_type in _CLASS_TYPES:
         header = signature.partition("(")[0]
-    elif object_type in _NAME_SEPARATORS:
-        header = signature.partition(_NAME_SEPARATORS[object_type])[0]
+    elif object_type in NAME_SEPARATORS:
+        header = signature.partition(NAME_SEPARATORS[object_type])[0]
     else:
         header = signature
 

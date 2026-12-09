@@ -313,9 +313,21 @@ class _ParserBackedDirective(SphinxDirective):
         generated = self._render(
             app, result, signature_style, effective, member_options, location
         )
-        if self._warn_if_empty(result, generated, location):
+        empty = self._warn_if_empty(result, generated, location)
+        prefix = self._target_lines(result, effective)
+        if empty and not prefix:
             return []
-        return self._parse(generated, subject_name)
+        lines = StringList(prefix)
+        if not empty:
+            for text, (source, offset) in zip(generated.data, generated.items):
+                lines.append(text, source, offset)
+        return self._parse(lines, subject_name)
+
+    def _target_lines(
+        self, result: CythonDocumentation, effective: Mapping[str, str | None]
+    ) -> StringList:
+        """Directives placed before the rendered output; none by default."""
+        return StringList()
 
     def _signature_style(self, app: Sphinx, subject_name: str) -> str | None:
         """Return the directive's signature style; None after reporting bad config."""
@@ -631,10 +643,37 @@ class AutoCython(_ParserBackedDirective):
     renders_module_docstring = True
 
     accepted_options = frozenset(_MODULE_OPTIONS)
+    # ``synopsis``, ``platform`` and ``deprecated`` are per directive, as autodoc's
+    # ``automodule`` takes them; they have no defaults.
     option_spec: ClassVar[OptionSpec] = {
         **_defaultable_option_spec(_MODULE_OPTIONS),
         "signature-style": _signature_style_option,
+        "synopsis": directives.unchanged,
+        "platform": directives.unchanged,
+        "deprecated": directives.flag,
     }
+
+    def _target_lines(
+        self, result: CythonDocumentation, effective: Mapping[str, str | None]
+    ) -> StringList:
+        """Emit the ``cython:module`` target ahead of the module docstring."""
+        lines = StringList()
+        if result.sources is None:
+            return lines
+        source, line = self.state_machine.get_source_and_line(self.lineno)
+        offset = (line or 1) - 1
+        logger.debug("Emitting the cython:module target for %s", result.module_name)
+        texts = [f".. cython:module:: {result.module_name}"]
+        for option in ("synopsis", "platform"):
+            if self.options.get(option):
+                texts.append(f"   :{option}: {self.options[option]}")
+        if "deprecated" in self.options:
+            texts.append("   :deprecated:")
+        texts.extend(f"   :{flag}:" for flag in _INDEX_OPTIONS if flag in effective)
+        texts.append("")
+        for text in texts:
+            lines.append(text, source, offset)
+        return lines
 
     def _warn_if_empty(
         self,
@@ -748,11 +787,57 @@ class AutoCythonFunction(_AutoCythonObject):
     object_kind = "function"
 
 
+class AutoCythonData(_AutoCythonObject):
+    """``cython:autodata``: one module-level ``cdef`` variable."""
+
+    subject = "data"
+    object_kind = "data"
+
+
+class AutoCythonAttribute(_AutoCythonObject):
+    """``cython:autoattribute``: one field of a class, struct, or union."""
+
+    subject = "attribute"
+    object_kind = "attribute"
+
+
+class AutoCythonProperty(_AutoCythonObject):
+    """``cython:autoproperty``: one property of an extension type or Python class."""
+
+    subject = "property"
+    object_kind = "property"
+
+
+class AutoCythonException(AutoCythonClass):
+    """``cython:autoexception``: one Python exception class, optionally members."""
+
+    subject = "exception"
+    object_kind = "exception"
+
+
+class AutoCythonType(_AutoCythonObject):
+    """``cython:autotype``: one struct, union, enum, or ctypedef with its members."""
+
+    subject = "type"
+    object_kind = "type"
+
+
 # Directive names inside the ``cython`` domain.
 AUTO_OBJECT_DIRECTIVES: dict[str, type[_AutoCythonObject]] = {
     "autoclass": AutoCythonClass,
     "automethod": AutoCythonMethod,
     "autofunction": AutoCythonFunction,
+    "autodata": AutoCythonData,
+    "autoattribute": AutoCythonAttribute,
+    "autoproperty": AutoCythonProperty,
+    "autoexception": AutoCythonException,
+    "autotype": AutoCythonType,
+}
+
+
+# Module directives inside the ``cython`` domain: aliases of ``autocython``.
+AUTO_MODULE_DIRECTIVES: dict[str, type[_ParserBackedDirective]] = {
+    "automodule": AutoCython,
 }
 
 
@@ -760,7 +845,7 @@ def register_directives(app: Sphinx) -> None:
     """Register ``autocython`` and the ``cython:auto*`` directives with ``app``."""
     logger.debug("Registering the autocython directive")
     app.add_directive("autocython", _bind_to_app(AutoCython, app))
-    for name, directive in AUTO_OBJECT_DIRECTIVES.items():
+    for name, directive in {**AUTO_MODULE_DIRECTIVES, **AUTO_OBJECT_DIRECTIVES}.items():
         logger.debug("Registering the cython:%s directive", name)
         app.add_directive_to_domain("cython", name, _bind_to_app(directive, app))
 
