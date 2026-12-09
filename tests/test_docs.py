@@ -35,6 +35,7 @@ REFERENCE_PAGE = DOCS_DIR / "reference.md"
 INLINE_CODE = re.compile(r"(`+)\s?(.+?)\s?\1")
 
 EXPECTED_EXAMPLE_OBJECTS = {
+    "geometry": "cython:module",
     "geometry.Point": "cython:type",
     "geometry.Point.x": "cython:field",
     "geometry.Point.norm": "cython:function",
@@ -55,6 +56,43 @@ EXPECTED_SHAPES_OBJECTS = {
     "shapes.Marker.describe": "cython:function",
     "shapes.Marker.norm": "cython:function",
 }
+
+# Rendered by cython:automodule in example.rst, with every new declaration kind.
+EXPECTED_RECORDS_OBJECTS = {
+    "records": "cython:module",
+    "records.MAX_SAMPLES": "cython:data",
+    "records.Sample": "cython:struct",
+    "records.Sample.value": "cython:field",
+    "records.Sample.time": "cython:field",
+    "records.Reading": "cython:union",
+    "records.Reading.whole": "cython:field",
+    "records.Reading.real": "cython:field",
+    "records.Unit": "cython:enum",
+    "records.Unit.METRE": "cython:enumerator",
+    "records.Unit.SECOND": "cython:enumerator",
+    "records.SampleCount": "cython:ctypedef",
+    "records.Series": "cython:type",
+    "records.Series.count": "cython:field",
+    "records.Series.empty": "cython:property",
+    "records.MeasurementError": "cython:exception",
+}
+EXPECTED_RECORDS_SIGNATURES = (
+    "cdef int records.MAX_SAMPLES",
+    "cdef struct records.Sample",
+    "double records.Sample.value",
+    "long records.Sample.time",
+    "cdef union records.Reading",
+    "long records.Reading.whole",
+    "double records.Reading.real",
+    "cpdef enum records.Unit",
+    "records.Unit.METRE = 1",
+    "records.Unit.SECOND = 2",
+    "ctypedef long records.SampleCount",
+    "cdef class records.Series",
+    "SampleCount records.Series.count",
+    "property records.Series.empty: bool",
+    "class records.MeasurementError",
+)
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
@@ -153,6 +191,12 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         name: role for name, role in cython_objects.items() if name.startswith("shapes.")
     }
     assert shapes_objects == EXPECTED_SHAPES_OBJECTS, shapes_objects
+    records_objects = {
+        name: role
+        for name, role in cython_objects.items()
+        if name == "records" or name.startswith("records.")
+    }
+    assert records_objects == EXPECTED_RECORDS_OBJECTS, records_objects
 
     example_html = (output / "example.html").read_text(encoding="utf-8")
     signatures = cython_signatures(example_html)
@@ -160,5 +204,23 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     assert len(shapes_signatures) == len(EXPECTED_SHAPES_SIGNATURES), shapes_signatures
     for signature, prefix in zip(shapes_signatures, EXPECTED_SHAPES_SIGNATURES):
         assert signature.startswith(prefix), (prefix, shapes_signatures)
-    missing = {"function", "type", "class", "field"} - cython_reference_types(example_html)
+    records_signatures = [sig for sig in signatures if "records." in sig]
+    assert len(records_signatures) == len(EXPECTED_RECORDS_SIGNATURES), records_signatures
+    for signature, prefix in zip(records_signatures, EXPECTED_RECORDS_SIGNATURES):
+        assert signature.startswith(prefix), (prefix, records_signatures)
+    missing = {
+        "function",
+        "type",
+        "class",
+        "field",
+        "data",
+        "struct",
+        "union",
+        "enum",
+        "enumerator",
+        "ctypedef",
+        "property",
+        "exception",
+        "module",
+    } - cython_reference_types(example_html)
     assert not missing, f"example.html has no resolved cross-reference to: {missing}"

@@ -72,6 +72,50 @@ Every rendered declaration is a link target. For example,
    :cython:field:`geometry.Point.x` is one of their fields, and
    :cython:class:`geometry.Polygon` is a Python class.
 
+C Types, Properties, and Exceptions
+-----------------------------------
+
+A third module, ``records``, shows the other declaration kinds. Its ``.pxd`` declares a
+module variable, a struct, a union, an enum, a ``ctypedef``, and an extension type with a
+``readonly`` attribute. Cython keeps no docstrings for most C declarations, so they are
+documented by ``#:`` comments, either on the lines above them or at the end of their line:
+
+.. literalinclude:: example/records.pxd
+   :language: cython
+
+The ``.pyx`` adds a property and a Python exception:
+
+.. literalinclude:: example/records.pyx
+   :language: cython
+
+The next section is produced by ``cython:automodule``, which is an alias of
+``autocython``:
+
+.. code-block:: rst
+
+   .. cython:automodule:: records
+      :members:
+      :member-order: bysource
+      :synopsis: C records, an enum, a property, and an exception.
+
+.. cython:automodule:: records
+   :members:
+   :member-order: bysource
+   :synopsis: C records, an enum, a property, and an exception.
+
+Every declaration has a docstring or a ``#:`` comment, so ``:undoc-members:`` is not
+needed. Struct and union fields and enum values are always rendered with their type. The
+``count`` attribute is documented by a docstring instead; when a declaration has both, the
+docstring wins. The directive also registers the module itself, which is listed in the
+:ref:`cython-modindex` with its synopsis.
+
+The new kinds have their own roles: the module :cython:mod:`records`, the variable
+:cython:data:`records.MAX_SAMPLES`, the struct :cython:struct:`records.Sample`, the union
+:cython:union:`records.Reading`, the enum :cython:enum:`records.Unit` and its value
+:cython:enumerator:`records.Unit.METRE`, the typedef
+:cython:ctypedef:`records.SampleCount`, the property :cython:prop:`records.Series.empty`,
+and the exception :cython:exc:`records.MeasurementError`.
+
 Single-Object Directives
 ------------------------
 

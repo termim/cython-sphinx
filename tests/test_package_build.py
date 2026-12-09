@@ -141,10 +141,12 @@ def test_sdist_from_tracked_files_ships_docs_example_and_skips_repo_files(
     source_distribution = dist / f"cython_sphinx_plugin-{PRETEND_VERSION}.tar.gz"
     with tarfile.open(source_distribution, "r:gz") as archive:
         names = [name.split("/", 1)[-1] for name in archive.getnames()]
+    # The test copies `git ls-files`, so new example files must be staged first.
     for expected in (
         "docs/example/geometry.pxd",
         "docs/example/geometry.pyx",
-        # The test copies `git ls-files`, so new example files must be staged first.
+        "docs/example/records.pxd",
+        "docs/example/records.pyx",
         "docs/example/shapes.pxd",
         "docs/example/shapes.pyx",
     ):
