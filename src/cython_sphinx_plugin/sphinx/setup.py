@@ -10,6 +10,7 @@ from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import register_directives
 from cython_sphinx_plugin.sphinx.domains import register_domain
 from cython_sphinx_plugin.sphinx.events import register_events
+from cython_sphinx_plugin.sphinx.typehints import register_typehints
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ def setup(app: Sphinx) -> dict[str, object]:
     register_config(app)
     register_events(app)
     register_domain(app)
+    register_typehints(app)
     register_directives(app)
     metadata: dict[str, object] = {
         "version": __version__,

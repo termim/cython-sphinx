@@ -19,6 +19,7 @@ from sphinx.locale import _
 from sphinx.environment import BuildEnvironment
 from sphinx.roles import XRefRole
 from sphinx.util import logging
+from sphinx.util.docfields import Field, GroupedField, TypedField
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.nodes import make_refnode
 from sphinx.util.typing import OptionSpec
@@ -70,7 +71,37 @@ class CythonObjectDescription(ObjectDescription[str]):
         # whatever signature is displayed (docstring signatures, constructor
         # parameters), so that keys and anchors stay stable.
         "target-signature": directives.unchanged,
+        # Internal: JSON type hints that the type hints transform turns into fields.
+        "type-hints": directives.unchanged,
     }
+    # Grouped info fields, as the Python domain declares them; types stay plain text,
+    # because C types such as ``double`` have no target.
+    doc_field_types = [
+        TypedField(
+            "parameter",
+            label=_("Parameters"),
+            names=("param", "parameter", "arg", "argument", "keyword", "kwarg", "kwparam"),
+            typerolename=None,
+            typenames=("paramtype", "type"),
+            can_collapse=True,
+        ),
+        TypedField(
+            "variable",
+            label=_("Variables"),
+            names=("var", "ivar", "cvar"),
+            typerolename=None,
+            typenames=("vartype",),
+            can_collapse=True,
+        ),
+        GroupedField(
+            "exceptions",
+            label=_("Raises"),
+            names=("raises", "raise", "exception", "except"),
+            can_collapse=True,
+        ),
+        Field("returnvalue", label=_("Returns"), has_arg=False, names=("returns", "return")),
+        Field("returntype", label=_("Return type"), has_arg=False, names=("rtype",)),
+    ]
 
     def handle_signature(
         self, signature: str, signode: addnodes.desc_signature
@@ -118,6 +149,8 @@ class CythonObjectDescription(ObjectDescription[str]):
                 signature,
                 qualified_name,
             )
+        if "type-hints" in self.options:
+            signode["cython-type-hints"] = self.options["type-hints"]
         return qualified_name
 
     def add_target_and_index(

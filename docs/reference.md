@@ -150,6 +150,10 @@ docstring). A `class` or `type` signature may end in a parameter list, which is 
 for the anchor. When a directive has several signature lines, only the first registers
 the target.
 
+When type hints are shown in descriptions (`cython_typehints`), the generated directives
+also set the internal `type-hints` option: the declaration's parameter and return types as
+JSON, which a transform turns into `:type:`, `:param:` and `:rtype:` fields.
+
 ## `cython` Domain Roles
 
 | Role                | Resolves to                                                                                                                          | Example                                               | Details                                 |
@@ -192,18 +196,20 @@ Unresolved, ambiguous, and duplicate targets produce Sphinx warnings; see [Diagn
 Set these in `conf.py`. All of them use the `env` rebuild scope: changing one rebuilds
 every page.
 
-| Name                              | Type                   | Default                                            | Accepted values                                                                                             | Details                           |
-| --------------------------------- | ---------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `cython_source_roots`             | List or tuple of paths | Empty (the Sphinx source directory is searched)    | Existing directories; relative paths start at the configuration directory                                   | [Configuration](configuration.md) |
-| `cython_include_dirs`             | List or tuple of paths | Empty                                              | Existing directories used to resolve `cimport`                                                              | [Configuration](configuration.md) |
-| `cython_signature_style`          | String                 | `qualified`                                        | `qualified` or `short`                                                                                      | [Configuration](configuration.md) |
-| `cython_autodoc_events`           | Boolean                | `True`                                             | `True` also emits `autodoc-process-docstring` and `autodoc-skip-member`                                     | [Configuration](configuration.md) |
-| `cython_default_options`          | Dictionary             | Empty                                              | Option names of the `autocython` table mapped to `True`, a string, or `None` (removes an inherited default) | [Configuration](configuration.md) |
-| `cython_inherit_autodoc_defaults` | Boolean                | `True`                                             | `True` starts from `autodoc_default_options`, `autodoc_member_order`, and the autodoc class settings below  | [Configuration](configuration.md) |
-| `cython_class_signature`          | String or `None`       | `None`: `autodoc_class_signature`, else `mixed`    | `mixed` (constructor parameters after the class name) or `separated` (the constructor as a member)          | [Configuration](configuration.md) |
-| `cython_class_content`            | String or `None`       | `None`: `autoclass_content`, else `class`          | `class`, `init`, or `both`                                                                                  | [Configuration](configuration.md) |
-| `cython_inherit_docstrings`       | Boolean or `None`      | `None`: `autodoc_inherit_docstrings`, else `True`  | `True` takes a blank docstring from the resolved base classes                                               | [Configuration](configuration.md) |
-| `cython_docstring_signature`      | Boolean or `None`      | `None`: `autodoc_docstring_signature`, else `True` | `True` reads signatures from the first lines of function and method docstrings                              | [Configuration](configuration.md) |
+| Name                                  | Type                   | Default                                                    | Accepted values                                                                                             | Details                           |
+| ------------------------------------- | ---------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `cython_source_roots`                 | List or tuple of paths | Empty (the Sphinx source directory is searched)            | Existing directories; relative paths start at the configuration directory                                   | [Configuration](configuration.md) |
+| `cython_include_dirs`                 | List or tuple of paths | Empty                                                      | Existing directories used to resolve `cimport`                                                              | [Configuration](configuration.md) |
+| `cython_signature_style`              | String                 | `qualified`                                                | `qualified` or `short`                                                                                      | [Configuration](configuration.md) |
+| `cython_autodoc_events`               | Boolean                | `True`                                                     | `True` also emits `autodoc-process-docstring` and `autodoc-skip-member`                                     | [Configuration](configuration.md) |
+| `cython_default_options`              | Dictionary             | Empty                                                      | Option names of the `autocython` table mapped to `True`, a string, or `None` (removes an inherited default) | [Configuration](configuration.md) |
+| `cython_inherit_autodoc_defaults`     | Boolean                | `True`                                                     | `True` starts from `autodoc_default_options`, `autodoc_member_order`, and the autodoc class settings below  | [Configuration](configuration.md) |
+| `cython_class_signature`              | String or `None`       | `None`: `autodoc_class_signature`, else `mixed`            | `mixed` (constructor parameters after the class name) or `separated` (the constructor as a member)          | [Configuration](configuration.md) |
+| `cython_class_content`                | String or `None`       | `None`: `autoclass_content`, else `class`                  | `class`, `init`, or `both`                                                                                  | [Configuration](configuration.md) |
+| `cython_inherit_docstrings`           | Boolean or `None`      | `None`: `autodoc_inherit_docstrings`, else `True`          | `True` takes a blank docstring from the resolved base classes                                               | [Configuration](configuration.md) |
+| `cython_docstring_signature`          | Boolean or `None`      | `None`: `autodoc_docstring_signature`, else `True`         | `True` reads signatures from the first lines of function and method docstrings                              | [Configuration](configuration.md) |
+| `cython_typehints`                    | String or `None`       | `None`: `autodoc_typehints`, else `signature`              | `signature`, `description` (types move to fields), `none`, or `both`                                        | [Configuration](configuration.md) |
+| `cython_typehints_description_target` | String or `None`       | `None`: `autodoc_typehints_description_target`, else `all` | `all`, `documented`, or `documented_params`: which parameters and return types get type fields              | [Configuration](configuration.md) |
 
 ## See Also
 

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from docutils.statemachine import StringList
 from sphinx.application import Sphinx
@@ -26,6 +27,7 @@ from cython_sphinx_plugin.services.inheritance import (
     is_class,
     short_name,
 )
+from cython_sphinx_plugin.services.type_hints import declaration_type_hints
 from cython_sphinx_plugin.sphinx.domains import NAME_SEPARATORS
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
@@ -56,6 +58,9 @@ KIND_DIRECTIVES = {
 _ATTRIBUTE_KINDS = frozenset({"field", "property", "enumerator"})
 # autodoc's ``data`` and ``type``: docstrings are never scanned for a signature.
 _UNSCANNED_KINDS = frozenset({"variable", "ctypedef", "struct", "union", "enum"})
+# Kinds whose header keeps its type in ``description`` mode, as autodoc's renderer
+# does; only ``none`` shows them without a type.
+_HEADER_TYPE_KINDS = frozenset({"variable", "field", "property"})
 
 
 
@@ -76,6 +81,8 @@ class Rendering:
     class_members: Mapping[str, tuple[Declaration, ...]] = field(default_factory=dict)
     class_mro: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     docstring_sources: Mapping[str, DocstringSource] = field(default_factory=dict)
+    typehints: str = "signature"
+    typehints_target: str = "all"
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,8 @@ class _Prepared:
     signatures: list[str]
     lines: list[str]
     locations: list[tuple[str, int]]
+    # JSON type hints for the description fields; None when there are none.
+    type_hints: str | None = None
 
 
 class DeclarationRenderer:
@@ -145,7 +154,9 @@ class DeclarationRenderer:
             return None
 
         lines, locations = self._docstring_parts(entry)
-        signatures = [own_signature]
+        untyped = self._rendering.typehints in ("description", "none")
+        displayed = self._displayed_signature(declaration, own_signature, untyped=untyped)
+        signatures = [displayed]
         signature_source = "declaration"
         class_kind = is_class(declaration)
         mixed = self._rendering.class_signature == "mixed"
@@ -168,7 +179,7 @@ class DeclarationRenderer:
                 skipped += 1
             lines, locations = lines[skipped:], locations[skipped:]
             if declaration.kind in _ATTRIBUTE_KINDS:
-                signatures = [_attribute_signature(declaration, own_signature, found[0])]
+                signatures = [_attribute_signature(declaration, displayed, found[0])]
                 signature_source = "declaration, docstring signature stripped"
                 logger.debug(
                     "Docstring signature of %s stripped (kept: %s)",
@@ -181,7 +192,7 @@ class DeclarationRenderer:
                 signature_source = "docstring"
         if signature_source == "declaration" and class_kind and mixed:
             members = self._rendering.class_members.get(declaration.qualified_name, ())
-            parameters = constructor_parameters(declaration, members)
+            parameters = constructor_parameters(declaration, members, typed=not untyped)
             if parameters is not None:
                 signatures = [f"{own_signature}({parameters})"]
                 signature_source = "constructor"
@@ -211,7 +222,52 @@ class DeclarationRenderer:
                 first[1] + 1,
             )
             locations = [first] * len(processed)
-        return _Prepared(own_signature, signatures, processed, locations)
+        return _Prepared(
+            own_signature, signatures, processed, locations, self._type_hints(declaration)
+        )
+
+    def _displayed_signature(
+        self, declaration: Declaration, own_signature: str, *, untyped: bool
+    ) -> str:
+        """Return the signature shown in the header before docstring signatures.
+
+        ``description`` and ``none`` drop the types of functions; only ``none`` drops
+        those of variables, fields and properties. The target keeps the typed form.
+        """
+        strip = untyped and (
+            declaration.kind == "function"
+            or (
+                self._rendering.typehints == "none"
+                and declaration.kind in _HEADER_TYPE_KINDS
+            )
+        )
+        if not strip or declaration.untyped_signature is None:
+            return own_signature
+        return _qualified_signature(
+            replace(declaration, signature=declaration.untyped_signature)
+        )
+
+    def _type_hints(self, declaration: Declaration) -> str | None:
+        """Return the JSON type hints for the description fields, if they are shown."""
+        mode = self._rendering.typehints
+        if mode not in ("description", "both"):
+            return None
+        members = self._rendering.class_members.get(declaration.qualified_name, ())
+        hints = declaration_type_hints(declaration, members)
+        if hints is None:
+            return None
+        payload = json.dumps(
+            {
+                "target": self._rendering.typehints_target,
+                "parameters": [
+                    [item.name, item.prefix, item.type_spelling] for item in hints.parameters
+                ],
+                "return": hints.return_type,
+            },
+            separators=(",", ":"),
+        )
+        logger.debug("Type hints of %s (%s): %s", declaration.qualified_name, mode, payload)
+        return payload
 
     def _signature_names(self, declaration: Declaration) -> tuple[str, ...]:
         """Names a docstring signature line may use: a class also accepts
@@ -288,6 +344,10 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        if prepared.type_hints is not None:
+            self._generated.append(
+                f"{options}:type-hints: {prepared.type_hints}", source, declaration.line
+            )
         if self._rendering.signature_style == "short":
             display_name = _short_display_name(declaration)
             self._generated.append(
