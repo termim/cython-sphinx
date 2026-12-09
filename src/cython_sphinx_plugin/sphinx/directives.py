@@ -810,7 +810,7 @@ class AutoCythonProperty(_AutoCythonObject):
 
 
 class AutoCythonException(AutoCythonClass):
-    """``cython:autoexception``: one Python exception class, optionally members."""
+    """``cython:autoexception``: one exception class (Python or ``cdef``), with members."""
 
     subject = "exception"
     object_kind = "exception"

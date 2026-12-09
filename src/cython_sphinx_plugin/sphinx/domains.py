@@ -268,7 +268,7 @@ class CythonModuleIndex(Index):
         wanted = set(docnames) if docnames is not None else None
         modules = sorted(
             (
-                module
+                self.domain.module_entry(module.name)
                 for module in self.domain.modules.values()
                 if wanted is None or module.docname in wanted
             ),
@@ -305,7 +305,11 @@ class CythonDomain(Domain):
     name = "cython"
     label = "Cython"
     data_version = 3
-    initial_data: ClassVar[dict[str, Any]] = {"objects": {}, "modules": {}}
+    initial_data: ClassVar[dict[str, Any]] = {
+        "objects": {},
+        "modules": {},
+        "module_notes": {},
+    }
     object_types = {
         "module": ObjType("Cython module", "mod"),
         "function": ObjType("Cython function", "func"),
@@ -320,7 +324,8 @@ class CythonDomain(Domain):
         # An anonymous enum's values are module constants: ``data`` links them too.
         "enumerator": ObjType("C enumerator", "enumerator", "data"),
         "ctypedef": ObjType("C typedef", "ctypedef", "type"),
-        "exception": ObjType("Python exception", "exc", "class", "base"),
+        # A Python class or a ``cdef class`` deriving from an exception, as autodoc.
+        "exception": ObjType("Exception class", "exc", "class", "base"),
     }
     directives = {
         **{name: CythonObjectDescription for name in object_types if name != "module"},
@@ -354,7 +359,34 @@ class CythonDomain(Domain):
 
     @property
     def modules(self) -> dict[str, CythonModule]:
+        """The directive that owns each module's target, with its own fields."""
         return self.data.setdefault("modules", {})
+
+    @property
+    def module_notes(self) -> dict[str, dict[str, CythonModule]]:
+        """Per module and page, the directives that do not own the target.
+
+        They are kept by page, not folded into the owner, so that they merge from
+        parallel readers and are purged and re-read with their own page.
+        """
+        return self.data.setdefault("module_notes", {})
+
+    def module_entry(self, name: str) -> CythonModule:
+        """The owner's record with empty index fields filled from the other pages."""
+        entry = self.modules[name]
+        for docname, note in sorted(self.module_notes.get(name, {}).items()):
+            entry = entry.filled_from(note)
+            logger.debug("Cython module %s: index fields from %s: %s", name, docname, entry)
+        return entry
+
+    def _note_module(self, module: CythonModule) -> None:
+        """Keep a directive that does not own the module's target."""
+        notes = self.module_notes.setdefault(module.name, {})
+        prior = notes.get(module.docname)
+        notes[module.docname] = prior.filled_from(module) if prior else module
+        logger.debug(
+            "Noted Cython module %s from %s for the index", module.name, module.docname
+        )
 
     def register_module(self, module: CythonModule, location: nodes.Node) -> bool:
         """Register a module target; return whether this directive owns it now.
@@ -372,19 +404,17 @@ class CythonDomain(Domain):
             logger.debug("Registered Cython module %s", module)
             return True
         if not module.explicit:
-            self.modules[module.name] = existing.filled_from(module)
             logger.debug(
-                "Cython module %s already has a target in %s; filled index fields: %s",
-                module.name,
-                existing.docname,
-                self.modules[module.name],
+                "Cython module %s already has a target in %s", module.name, existing.docname
             )
+            self._note_module(module)
             return False
         if existing.explicit:
             # Warns about the duplicate target.
             self.note_object(module.name, "module", "", module.anchor, location)
             return False
-        self._own_module(module.filled_from(existing))
+        self._note_module(existing)
+        self._own_module(module)
         logger.debug(
             "Hand-written Cython module %s takes over the automatic target in %s",
             module.name,
@@ -461,6 +491,11 @@ class CythonDomain(Domain):
         for name in stale_modules:
             del self.modules[name]
         logger.debug("Purged %d Cython module(s) from %s", len(stale_modules), docname)
+        for name, notes in list(self.module_notes.items()):
+            if notes.pop(docname, None) is not None:
+                logger.debug("Purged the Cython module %s note of %s", name, docname)
+            if not notes:
+                del self.module_notes[name]
 
     def merge_domaindata(
         self, docnames: Set[str], otherdata: dict[str, Any]
@@ -518,7 +553,7 @@ class CythonDomain(Domain):
                     module.docname,
                     existing.docname,
                 )
-                self.modules[name] = existing.filled_from(module)
+                self._note_module(module)
             elif existing.explicit:
                 logger.warning(
                     "Duplicate Cython target %s (module); first documented in %s.",
@@ -534,9 +569,23 @@ class CythonDomain(Domain):
                     module.docname,
                     existing.docname,
                 )
-                self._own_module(module.filled_from(existing))
+                self._note_module(existing)
+                self._own_module(module)
             merged_count += 1
         logger.debug("Merged %d Cython module(s)", merged_count)
+        self._merge_module_notes(docnames, otherdata)
+
+    def _merge_module_notes(self, docnames: Set[str], otherdata: dict[str, Any]) -> None:
+        """Merge the directives of the merged pages that do not own a module target."""
+        other_notes = otherdata.get("module_notes", {})
+        if not isinstance(other_notes, dict):
+            raise TypeError("Invalid Cython domain data: 'module_notes' must be a mapping.")
+        for notes in other_notes.values():
+            for docname, module in notes.items():
+                if not isinstance(module, CythonModule):
+                    raise TypeError("Invalid Cython domain data: unexpected module note.")
+                if docname in docnames:
+                    self._note_module(module)
 
     def resolve_xref(
         self,
