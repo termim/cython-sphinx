@@ -92,6 +92,29 @@ EXPECTED_RECORDS_SIGNATURES = (
     "SampleCount records.Series.count",
     "property records.Series.empty: bool",
     "class records.MeasurementError",
+    # The ``no-value`` demo in "Single-Object Directives", after the records module.
+    "records.Unit.SECOND",
+)
+
+# Rendered by cython:automodule from the ``api`` facade: its ``__all__`` and the names
+# it re-exports from the other example modules.
+EXPECTED_API_OBJECTS = {
+    "api": "cython:module",
+    "api.Point": "cython:type",
+    "api.Point.norm": "cython:function",
+    "api.Canvas": "cython:class",
+    "api.RecordError": "cython:exception",
+    "api.describe": "cython:function",
+    "api.calls": "cython:data",
+}
+# Prefixes, in order; imported members may add more signatures between them.
+EXPECTED_API_SIGNATURES = (
+    "cdef class api.Point(",
+    "cpdef double api.Point.norm(",
+    "class api.Canvas(",
+    "class api.RecordError",
+    "def api.describe(Point point) -> str",
+    "cdef int api.calls",
 )
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
@@ -197,6 +220,13 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         if name == "records" or name.startswith("records.")
     }
     assert records_objects == EXPECTED_RECORDS_OBJECTS, records_objects
+    wrong_api = {
+        name: (expected, cython_objects.get(name))
+        for name, expected in EXPECTED_API_OBJECTS.items()
+        if cython_objects.get(name) != expected
+    }
+    assert not wrong_api, f"Unexpected api objects (expected, found): {wrong_api}"
+    assert "api.internal_count" not in cython_objects, cython_objects
 
     example_html = (output / "example.html").read_text(encoding="utf-8")
     signatures = cython_signatures(example_html)
@@ -208,6 +238,19 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     assert len(records_signatures) == len(EXPECTED_RECORDS_SIGNATURES), records_signatures
     for signature, prefix in zip(records_signatures, EXPECTED_RECORDS_SIGNATURES):
         assert signature.startswith(prefix), (prefix, records_signatures)
+    assert records_signatures[-1] == EXPECTED_RECORDS_SIGNATURES[-1], records_signatures
+    api_signatures = [sig for sig in signatures if "api." in sig]
+    position = 0
+    for prefix in EXPECTED_API_SIGNATURES:
+        position = next(
+            (
+                index + 1
+                for index, signature in enumerate(api_signatures[position:], position)
+                if signature.startswith(prefix)
+            ),
+            None,
+        )
+        assert position is not None, (prefix, api_signatures)
     missing = {
         "function",
         "type",

@@ -116,6 +116,35 @@ The new kinds have their own roles: the module :cython:mod:`records`, the variab
 :cython:ctypedef:`records.SampleCount`, the property :cython:prop:`records.Series.empty`,
 and the exception :cython:exc:`records.MeasurementError`.
 
+Re-exported Names and ``__all__``
+---------------------------------
+
+A fourth module, ``api``, is a facade: it re-exports classes of the other example modules
+and lists its public names in ``__all__``:
+
+.. literalinclude:: example/api.pyx
+   :language: cython
+
+As in autodoc, ``__all__`` selects the Python names that ``:members:`` renders, so
+``internal_count`` is left out, and ``:member-order: bysource`` follows its order. ``__all__`` does not govern C declarations: the
+module variable ``calls`` is still documented.
+
+``Point``, ``Canvas``, and ``RecordError`` are listed in ``__all__``, so they are
+documented under ``api`` with their members, read from their own modules. They are new
+targets, such as :cython:type:`api.Point`, and do not collide with the originals.
+
+.. code-block:: rst
+
+   .. cython:automodule:: api
+      :members:
+      :member-order: bysource
+      :synopsis: The example API, re-exported.
+
+.. cython:automodule:: api
+   :members:
+   :member-order: bysource
+   :synopsis: The example API, re-exported.
+
 Single-Object Directives
 ------------------------
 
@@ -188,6 +217,18 @@ its docstring. The signature shows the constructor parameters of the inherited
    :members:
    :show-inheritance:
    :inherited-members:
+
+``:no-value:`` hides the value, as in autodoc:
+
+.. code-block:: rst
+
+   .. cython:autoattribute:: records.Unit.SECOND
+      :no-value:
+      :no-index:
+
+.. cython:autoattribute:: records.Unit.SECOND
+   :no-value:
+   :no-index:
 
 These targets work with the same roles as the ``autocython`` output: the source of
 :cython:func:`shapes.Circle.area` is ``:cython:func:`shapes.Circle.area```.
