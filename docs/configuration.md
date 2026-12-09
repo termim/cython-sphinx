@@ -6,18 +6,21 @@
 Configure these values in Sphinx's `conf.py`. The path settings accept a list or tuple of
 existing directory paths; relative paths are resolved from the configuration directory.
 
-| Setting                           | Default                                | Purpose                                                     |
-| --------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| `cython_source_roots`             | Sphinx source directory                | Find modules named by `autocython`                          |
-| `cython_include_dirs`             | Empty                                  | Resolve Cython `cimport` dependencies                       |
-| `cython_signature_style`          | `qualified`                            | Display qualified or shortened declaration names            |
-| `cython_default_options`          | Empty                                  | Default directive options                                   |
-| `cython_inherit_autodoc_defaults` | `True`                                 | Start from `autodoc_default_options`                        |
-| `cython_autodoc_events`           | `True`                                 | Also emit `autodoc-process-docstring` and skip events       |
-| `cython_class_signature`          | `None` (autodoc's value, else `mixed`) | Constructor parameters after the class name, or as a member |
-| `cython_class_content`            | `None` (autodoc's value, else `class`) | Class docstring from the class, `__init__`, or both         |
-| `cython_inherit_docstrings`       | `None` (autodoc's value, else `True`)  | Take blank docstrings from base classes                     |
-| `cython_docstring_signature`      | `None` (autodoc's value, else `True`)  | Read signatures from the first docstring lines              |
+| Setting                               | Default                                    | Purpose                                                     |
+| ------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
+| `cython_source_roots`                 | Sphinx source directory                    | Find modules named by `autocython`                          |
+| `cython_include_dirs`                 | Empty                                      | Resolve Cython `cimport` dependencies                       |
+| `cython_signature_style`              | `qualified`                                | Display qualified or shortened declaration names            |
+| `cython_default_options`              | Empty                                      | Default directive options                                   |
+| `cython_inherit_autodoc_defaults`     | `True`                                     | Start from `autodoc_default_options`                        |
+| `cython_autodoc_events`               | `True`                                     | Also emit `autodoc-process-docstring` and skip events       |
+| `cython_class_signature`              | `None` (autodoc's value, else `mixed`)     | Constructor parameters after the class name, or as a member |
+| `cython_class_content`                | `None` (autodoc's value, else `class`)     | Class docstring from the class, `__init__`, or both         |
+| `cython_inherit_docstrings`           | `None` (autodoc's value, else `True`)      | Take blank docstrings from base classes                     |
+| `cython_docstring_signature`          | `None` (autodoc's value, else `True`)      | Read signatures from the first docstring lines              |
+| `cython_typehints`                    | `None` (autodoc's value, else `signature`) | Show types in signatures, in descriptions, both, or neither |
+| `cython_typehints_description_target` | `None` (autodoc's value, else `all`) | Which parameters and return values get type fields |
+| ------------------------------------- | ------------------------------------ | -------------------------------------------------- |
 
 If `cython_source_roots` is omitted or empty, the Sphinx source directory is
 searched. Invalid paths are reported as configuration errors rather than being
@@ -79,8 +82,8 @@ Directive options that a page does not give come from two layers. The behaviour 
 identical to autodoc's documented behaviour for `autodoc_default_options`:
 
 1. `autodoc_default_options`, when autodoc is loaded and `cython_inherit_autodoc_defaults`
-   is `True`. Keys that the Cython directives do not support, such as
-   `imported-members`, are ignored.
+   is `True`. Keys that the Cython directives do not support, such as `synopsis`, are
+   ignored.
 2. `cython_default_options`, which overrides the first layer key by key.
 
 ```python
@@ -97,12 +100,15 @@ default member order, because `None` removed the inherited `member-order`.
 | `None`   | The option is given without a value, as Sphinx documents | Removes the key inherited from autodoc |
 | A string | The option's value                                       | The option's value                     |
 
-The supported keys are `members`, `undoc-members`, `private-members`, `special-members`,
-`exclude-members`, `member-order`, `no-index`, `no-index-entry`, `show-inheritance`,
-`inherited-members`, `class-doc-from`, and the Cython-only `extern-members`. A default
-applies only to directives that accept the option: `cython:automethod` and
-`cython:autofunction` take only `no-index` and `no-index-entry`, and `autocython` does
-not take `class-doc-from`.
+The supported keys are every key of autodoc's `autodoc_default_options` (`members`,
+`undoc-members`, `private-members`, `special-members`, `exclude-members`,
+`member-order`, `no-index`, `no-index-entry`, `show-inheritance`, `inherited-members`,
+`class-doc-from`, `ignore-module-all`, `imported-members`, and `no-value`) and the
+Cython-only `extern-members`. A default applies only to directives that accept the
+option: `cython:automethod` and `cython:autofunction` take only `no-index` and
+`no-index-entry`; `autocython` does not take `class-doc-from`; only `autocython` takes
+`ignore-module-all` and `imported-members`; and `no-value` applies to `autocython`,
+`cython:autodata`, `cython:autoattribute`, and `cython:autotype`.
 An unknown key or a value that is not `True`, `None`, or a string in
 `cython_default_options` produces one warning at `conf.py` and is ignored.
 
@@ -140,6 +146,41 @@ cython_docstring_signature = False     # Cython only
 
 Any other value produces one warning at `conf.py`, and the autodoc value or the default
 is used instead. [Using autocython](using-autocython.md) describes what each setting does.
+
+## Type Hints
+
+`cython_typehints` and `cython_typehints_description_target` work like autodoc's
+`autodoc_typehints` and `autodoc_typehints_description_target`, for Cython declarations.
+Each defaults to `None`, which means the autodoc setting when autodoc is loaded and
+`cython_inherit_autodoc_defaults` is `True`, and otherwise autodoc's default.
+
+| `cython_typehints`      | Function and class signatures | Variable, field, and property signatures | Type fields in the description |
+| ----------------------- | ----------------------------- | ---------------------------------------- | ------------------------------ |
+| `"signature"` (default) | With types                    | With types                               | None                           |
+| `"description"`         | Without types                 | With types                               | Added                          |
+| `"none"`                | Without types                 | Without types                            | None                           |
+| `"both"`                | With types                    | With types                               | Added                          |
+
+Every written type is a hint: Python annotations and the Cython types of parameters and
+return values (`double value`, `Point p`, `-> str`). A class takes the types of its
+constructor parameters and has no return type; a method's `self` or `cls` gets no field;
+`void` is no return type.
+
+| `cython_typehints_description_target` | Fields added                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `"all"` (default)                     | A type for every typed parameter, and a return type                                                |
+| `"documented"`                        | A type for parameters with a `:param:` field; a return type only when `:returns:` is written       |
+| `"documented_params"`                 | As `"documented"`, but a return type is always added, except `None`                                |
+
+```python
+autodoc_typehints = "description"  # used by autodoc and, through None, by Cython
+cython_typehints_description_target = "documented"  # Cython only
+```
+
+Types are shown as written in the source. `autodoc_typehints_format` does not apply,
+because no module is imported and there are no type objects to shorten. Any other value
+produces one warning at `conf.py`, and the autodoc value or the default is used instead.
+[Using autocython](using-autocython.md) describes how signatures change.
 
 ## Events
 

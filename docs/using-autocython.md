@@ -42,15 +42,17 @@ renders nothing and produces no warning.
 
 The member options have the same names, values, and rules as autodoc's options:
 
-| Option              | Value                                      | Effect                                                     |
-| ------------------- | ------------------------------------------ | ---------------------------------------------------------- |
-| `:members:`         | Empty, `*`, or comma-separated names       | Empty or `*` selects every member; names select only those |
-| `:undoc-members:`   | Flag                                       | Also render members without a docstring                    |
-| `:private-members:` | Flag, or comma-separated names             | Render `_private` members: all, or only the named ones     |
-| `:special-members:` | Flag, or comma-separated names             | Render `__special__` members: all, or only the named ones  |
-| `:exclude-members:` | Comma-separated names                      | Never render these members                                 |
-| `:member-order:`    | `alphabetical`, `bysource`, or `groupwise` | Order of the members; see Member Order below               |
-| `:extern-members:`  | Flag                                       | Render declarations marked `extern` (Cython only)          |
+| Option                | Value                                      | Effect                                                     |
+| --------------------- | ------------------------------------------ | ---------------------------------------------------------- |
+| `:members:`           | Empty, `*`, or comma-separated names       | Empty or `*` selects every member; names select only those |
+| `:undoc-members:`     | Flag                                       | Also render members without a docstring                    |
+| `:private-members:`   | Flag, or comma-separated names             | Render `_private` members: all, or only the named ones     |
+| `:special-members:`   | Flag, or comma-separated names             | Render `__special__` members: all, or only the named ones  |
+| `:exclude-members:`   | Comma-separated names                      | Never render these members                                 |
+| `:member-order:`      | `alphabetical`, `bysource`, or `groupwise` | Order of the members; see Member Order below               |
+| `:extern-members:`    | Flag                                       | Render declarations marked `extern` (Cython only)          |
+| `:ignore-module-all:` | Flag                                       | Ignore the module's `__all__`; see Module `__all__` below  |
+| `:imported-members:`  | Flag                                       | Also render imported names; see Imported Names below       |
 
 ```rst
 .. autocython:: package.geometry
@@ -60,24 +62,62 @@ The member options have the same names, values, and rules as autodoc's options:
 
 Each member is checked by these rules, in order, as autodoc's `automodule` does:
 
-1. A name in `:exclude-members:` is skipped.
-2. A declaration marked `extern` is skipped unless `:extern-members:` is given.
-3. A member named in `:members:` is rendered when it is documented.
-4. A `__special__` name is rendered when `:special-members:` selects it and it is
+1. A Python-visible module member that the module's `__all__` does not list is skipped,
+   when `:members:` selects every member (see Module `__all__` below).
+2. A name in `:exclude-members:` is skipped.
+3. A declaration marked `extern` is skipped unless `:extern-members:` is given.
+4. A member named in `:members:` is rendered when it is documented.
+5. A `__special__` name is rendered when `:special-members:` selects it and it is
    documented.
-5. A `_private` name is rendered when `:private-members:` selects it and it is
+6. A `_private` name is rendered when `:private-members:` selects it and it is
    documented.
-6. Any other member is rendered when it is documented.
+7. Any other member is rendered when it is documented.
 
 A member is documented when its docstring has text besides `:meta:` fields, or when
 `:undoc-members:` is given. A `:meta private:` field in a docstring makes a public name
 private, and `:meta public:` makes a `_private` name public. The `:meta:` fields
 themselves are not rendered.
 
-A class named in `:members:` brings its members, which follow rules 1, 2, and 4-6. The
+A class named in `:members:` brings its members, which follow rules 2, 3, and 5-7. The
 members of a class that is not rendered are not rendered either.
 [Events and Extensions](events.md) describes how an extension can change these
 decisions.
+
+### Module `__all__`
+
+When a module assigns `__all__` once, to a literal list or tuple of strings, `:members:`
+renders only the Python-visible members it lists, as autodoc does: `def` and `cpdef`
+functions, classes, extension types, exceptions, and `cpdef enum`s. C-level
+declarations (`cdef` functions and variables, structs, unions, `cdef enum`s, and
+ctypedefs) cannot be imported from Python, so `__all__` does not apply to them.
+
+- A name in `__all__` still follows the other rules: a `_private` name also needs
+  `:private-members:`. Names in `__all__` that the module does not define or import are
+  ignored.
+- `:members: name` selects by name and ignores `__all__` for the selection.
+- `:ignore-module-all:` documents the members as if there were no `__all__`.
+- A member skipped for `__all__` reaches `cython-skip-member` handlers with `skip` set to
+  `True`, so a handler can still render it; see [Events and Extensions](events.md).
+- An `__all__` that is built in any other way (`+=`, `.append()`, a call) cannot be read
+  without running the module: it produces one warning at its line and is ignored.
+
+Modules that define `__all__` therefore render fewer members than before this was
+supported; add `:ignore-module-all:` to keep the earlier output.
+
+### Imported Names
+
+`:imported-members:` also renders the names a module binds with `from m import X` or
+`from m cimport X`, including `as` names, relative imports, and names that `m` itself
+re-exports. An imported name is also rendered when `__all__` lists it, or when
+`:members:` names it. It is documented under the importing module, such as
+`package.api.Point`, with its members, read from the module that defines it.
+
+Only Cython modules found on the configured source paths are read, as for base classes;
+names from Cython's bundled `.pxd` files (`libc`, `cpython`, ...) and from plain Python
+modules are not documented.
+`import m` binds a module and adds no member. A declaration of the module itself wins
+over an imported name of the same name. The defining modules' sources become rebuild
+dependencies of the page.
 
 ## Member Order
 
@@ -88,8 +128,11 @@ their type's definition and always keep their source order.
 | `:member-order:` | Order                                                |
 | ---------------- | ---------------------------------------------------- |
 | `alphabetical`   | By name (the default)                                |
-| `bysource`       | In source order                                      |
+| `bysource`       | In source order; members listed in `__all__` first   |
 | `groupwise`      | By group, then by name inside each group (see below) |
+
+With `bysource`, the module members that `__all__` lists come first, in the order of
+`__all__`, as in autodoc; the others follow in source order.
 
 The `groupwise` groups follow autodoc: exceptions; classes and C types (structs, unions,
 enums, and ctypedefs); functions; module data (variables and values of anonymous enums);
@@ -371,6 +414,26 @@ Use `qualified` or `short` for the global setting or directive option. Short dis
 changes only the visible label: declarations keep fully qualified targets, and
 cross-references should continue to use names such as `package.geometry.Point.distance`.
 
+### Type Hints
+
+`cython_typehints` (or `autodoc_typehints`) moves types out of signatures, as autodoc
+does; [Configuration](configuration.md) lists the modes. With `"description"`:
+
+```text
+cpdef double package.geometry.scale(double value, double factor)   # "signature"
+cpdef package.geometry.scale(value, factor)                        # "description"
+```
+
+and the description gains `value (double)`, `factor (double)`, and `Return type: double`.
+A type already given by a `:type:` or `:rtype:` field is kept. Variables, fields, and
+properties keep their type in `"description"` mode, as in autodoc; only `"none"` removes
+it. A signature read from the first docstring line is shown as written. Targets and
+anchors do not change between modes, so links stay valid.
+
+Info fields (`:param:`, `:type:`, `:returns:`, `:rtype:`, `:raises:`) are grouped into
+"Parameters", "Returns", "Return type", and "Raises" lists, as in the Python domain. Types
+are plain text: C types such as `double` have no link target.
+
 ## Cross-References
 
 The `cython` domain provides a target for every documented declaration. Link to fully
@@ -440,6 +503,19 @@ accepts the same member options and defaults as `autocython`, plus `:class-doc-f
 see Classes and Inheritance. The named target itself is always rendered, even when it is
 private, undocumented, or `extern`.
 
+`cython:autodata`, `cython:autoattribute`, and `cython:autotype` also accept autodoc's
+value options:
+
+- `:no-value:` shows an enum value without its value: `package.Unit.SECOND` instead of
+  `package.Unit.SECOND = 2`. On `cython:autotype` and `autocython` it applies to every
+  enum value rendered.
+- `:annotation: text` replaces the type and value of the documented variable, field, or
+  enum value with `text`: on `cdef public double ratio`, `:annotation: = 0.5` shows
+  `cdef public package.ratio = 0.5`.
+  An empty `:annotation:` shows neither. `cython:autotype` accepts the option and ignores
+  it, as autodoc's `autotype` does.
+- A `:meta hide-value:` line in a docstring or `#:` comment hides that value everywhere.
+
 All of them accept `:signature-style:`, `:no-index:`, `:no-index-entry:`, and directive
 content, which is rendered inside the documented object after its docstring. They report
 diagnostics and rebuild with their sources exactly as `autocython` does. In a MyST page,
@@ -475,6 +551,10 @@ declaration surface; the two directives may document the same module:
 separate from autodoc's `autoclass`, `automethod`, and `autofunction`, and can be used on
 the same page. Extensions that handle autodoc's events, such as napoleon, also apply to
 Cython declarations; see [Events and Extensions](events.md).
+
+Every key of `autodoc_default_options` also sets the matching Cython default, including
+`ignore-module-all`, `imported-members`, and `no-value`, but only for the directives that
+accept the option; see [Configuration](configuration.md).
 
 ## See Also
 

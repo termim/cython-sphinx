@@ -40,17 +40,21 @@ def setup(app):
   kind of the member's parent, `module` or `class`, as in autodoc.
 - `options` is a read-only object with autodoc's attribute names: `members`,
   `undoc_members`, `private_members`, `special_members`, `exclude_members`,
-  `inherited_members`, `show_inheritance`, `member_order`, `no_index`, and `noindex`. Any
-  other attribute reads as `None`. `options.domain` is `"cython"`, so a handler can tell
+  `inherited_members`, `show_inheritance`, `member_order`, `ignore_module_all`,
+  `imported_members`, `no_value`, `annotation`, `no_index`, and `noindex`. Any other
+  attribute reads as `None`. `options.domain` is `"cython"`, so a handler can tell
   Cython declarations from autodoc's.
 - `skip` is the decision of the member rules in
-  [Using autocython](using-autocython.md).
+  [Using autocython](using-autocython.md). A module member left out because `__all__`
+  does not list it arrives with `skip` set to `True`; a handler that returns `False`
+  renders it.
 - `lines` is the docstring split into lines, with its indentation removed as autodoc
   does.
 - `signature` is the full Cython signature written to the page, such as
-  `cpdef double package.geometry.distance(Point a, Point b) except *`. A class signature
-  includes the constructor parameters; a signature read from the docstring is passed as
-  rendered, once per signature line.
+  `cpdef double package.geometry.distance(Point a, Point b) except *`. With
+  `cython_typehints = "description"` or `"none"` it is the signature without types. A
+  class signature includes the constructor parameters; a signature read from the
+  docstring is passed as rendered, once per signature line.
 - `bases` is a list of strings: the qualified name of each base found as a Cython
   class, the written name of any other base, or `["object"]` for a class without bases.
   Each entry is rendered as a `:cython:base:` reference when it names a base that was

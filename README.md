@@ -48,6 +48,9 @@ extension documents that declaration without importing `demo`.
 - Nests members inside their class and follows autodoc for classes: `:show-inheritance:`,
   `:inherited-members:`, constructor signatures, `class-doc-from`, inherited docstrings,
   and signatures read from docstrings.
+- Follows autodoc for modules and signatures: `__all__`, `:imported-members:`,
+  `autodoc_typehints` (types in signatures or descriptions), `:no-value:`, and
+  `:annotation:`.
 - Emits autodoc-compatible events, so napoleon and other autodoc handlers apply to
   Cython docstrings.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
