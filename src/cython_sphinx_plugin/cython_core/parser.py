@@ -34,10 +34,13 @@ from cython_sphinx_plugin.cython_core.model import (
     Declaration,
     DeclarationKind,
     DiagnosticSeverity,
+    ImportedName,
     ModuleParseResult,
+    Parameter,
     ParseDiagnostic,
     ParseStageMetadata,
 )
+from cython_sphinx_plugin.cython_core.signatures import format_parameters
 from cython_sphinx_plugin.services.source_resolver import ModuleSources
 
 _DIAGNOSTIC_LOCATION = re.compile(
@@ -121,6 +124,9 @@ def parse_module_sources(
     docstring_file = _module_docstring_file(
         parsed_files, sources.pyx_path, sources.pxd_path
     )
+    module_all, imports = _module_names_of_files(
+        parsed_files, sources.pyx_path, sources.pxd_path, sources.module_name
+    )
     counts = _count_declarations(declarations)
     source_files = set(source_paths)
     for parsed in parsed_files.values():
@@ -141,7 +147,34 @@ def parse_module_sources(
         module_docstring_line=(
             docstring_file.module_docstring_line if docstring_file else None
         ),
+        module_all=module_all,
+        imports=imports,
     )
+
+
+def _module_names_of_files(
+    parsed_files: dict[Path, _ParsedFile],
+    pyx_path: Path | None,
+    pxd_path: Path | None,
+    module_name: str,
+) -> tuple[tuple[str, ...] | None, tuple[ImportedName, ...]]:
+    """Combine ``__all__`` and imported names of the ``.pxd`` and ``.pyx``.
+
+    ``__all__`` comes from the ``.pyx`` (the ``.pxd``'s otherwise); imports are the
+    ``.pxd`` ones, then the ``.pyx`` ones, keeping the first per local name.
+    """
+    pyx = parsed_files.get(pyx_path) if pyx_path is not None else None
+    pxd = parsed_files.get(pxd_path) if pxd_path is not None else None
+    module_all = pyx.module_all if pyx is not None else None
+    if module_all is None and pxd is not None:
+        module_all = pxd.module_all
+    imports: dict[str, ImportedName] = {}
+    for parsed in (pxd, pyx):
+        for imported in parsed.imports if parsed is not None else ():
+            imports.setdefault(imported.local_name, imported)
+    logger.debug("Module %s: __all__ = %s", module_name, module_all)
+    logger.debug("Module %s imports %s", module_name, list(imports.values()))
+    return module_all, tuple(imports.values())
 
 
 @dataclass(frozen=True)
@@ -153,6 +186,8 @@ class _ParsedFile:
     raw_diagnostics: str
     module_docstring: str | None = None
     module_docstring_line: int | None = None
+    module_all: tuple[str, ...] | None = None
+    imports: tuple[ImportedName, ...] = ()
 
 
 def _module_docstring_file(
@@ -294,6 +329,12 @@ def _parse_file(
         module_docstring_line if module_docstring else "none",
     )
     comments = read_doc_comments(source_path)
+    module_all, all_diagnostic = _module_all(module_node, source_path, module_name)
+    imports = _imported_names(
+        module_node,
+        module_name=module_name,
+        is_package=source_path.stem == "__init__",
+    )
     if hasattr(module_node, "scope"):
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
@@ -313,6 +354,8 @@ def _parse_file(
         result.num_errors,
         pipeline_error,
     )
+    if all_diagnostic is not None:
+        parse_diagnostics = (*parse_diagnostics, all_diagnostic)
     stage_metadata = ParseStageMetadata(
         source_path=source_path,
         stages=stage_names,
@@ -327,6 +370,8 @@ def _parse_file(
         raw_diagnostics=raw_diagnostics,
         module_docstring=module_docstring,
         module_docstring_line=module_docstring_line,
+        module_all=module_all,
+        imports=imports,
     )
 
 
@@ -427,6 +472,7 @@ def _declarations_from_scope(
                         line=line,
                         member_parent=member_parent,
                         signature_key=(type_spelling,),
+                        untyped_signature=str(entry.name),
                     )
                 )
     return declarations
@@ -501,6 +547,7 @@ def _variable_declaration(
         kind="variable",
         signature=f"{' '.join(words)} {type_spelling} {entry.name}",
         type_spelling=type_spelling,
+        untyped_signature=" ".join([*words, str(entry.name)]),
     )
 
 
@@ -565,6 +612,7 @@ def _struct_declarations(
                 type_spelling=type_spelling,
                 visibility=visibility,
                 member_parent=qualified_name,
+                untyped_signature=str(member.name),
             )
         )
     return declarations
@@ -625,6 +673,7 @@ def _enum_values(
                 visibility=visibility,
                 member_parent=member_parent,
                 signature_key=(),
+                value=str(number) if number is not None else None,
             )
         )
     return values
@@ -657,6 +706,8 @@ def _c_declaration(
     visibility: str | None = None,
     member_parent: str | None = None,
     signature_key: tuple[str, ...] | None = None,
+    untyped_signature: str | None = None,
+    value: str | None = None,
 ) -> Declaration:
     """Build one C-level declaration located at ``entry``'s position."""
     _, line = _entry_location(entry)
@@ -676,6 +727,8 @@ def _c_declaration(
         line=line,
         member_parent=member_parent,
         signature_key=signature_key,
+        untyped_signature=untyped_signature,
+        value=value,
     )
 
 
@@ -739,10 +792,16 @@ def _declarations_from_tree(
                 node, role, qualified_name, source_path, line, member_parent
             )
         logger.debug("Extracted Python def %s from %s:%d", qualified_name, source_path, line)
+        parameters, return_type = _python_parameters(node, str(node.name))
+        logger.debug(
+            "Parameters of %s: %s; return %s", qualified_name, parameters, return_type
+        )
         return Declaration(
             qualified_name=qualified_name,
             kind="function",
-            signature=_python_function_signature(node),
+            signature=_python_function_signature(
+                node, parameters, return_type, typed=True
+            ),
             type_spelling=None,
             docstring=_text(getattr(node, "doc", None)),
             visibility=str(getattr(node, "visibility", "public")),
@@ -750,6 +809,11 @@ def _declarations_from_tree(
             line=line,
             member_parent=member_parent,
             signature_key=("python",),
+            parameters=parameters,
+            return_type=return_type,
+            untyped_signature=_python_function_signature(
+                node, parameters, return_type, typed=False
+            ),
         )
 
     def visit(node: Any, member_parent: str | None = None) -> None:
@@ -916,6 +980,166 @@ def _alias_target(name: str, value: Any) -> str | None:
     return _dotted_spelling(value)
 
 
+def _module_statements(module_node: Any) -> list[Any]:
+    """Return the module's statement nodes, not descending into scopes, in source order."""
+    statements: list[Any] = []
+    stack = list(_child_nodes(module_node))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, _SCOPE_NODES):
+            continue
+        statements.append(node)
+        stack.extend(_child_nodes(node))
+    statements.sort(key=lambda node: tuple(getattr(node, "pos", (None, 0, 0))[1:3]))
+    return statements
+
+
+def _absolute_module(
+    module_name: str, relative: str, level: int, is_package: bool
+) -> str | None:
+    """Make the module of a (possibly relative) import absolute; None if impossible."""
+    if level == 0:
+        return relative
+    parts = module_name.split(".")
+    package = parts if is_package else parts[:-1]
+    up = level - 1
+    if up > len(package) or (up == len(package) and not relative):
+        logger.debug(
+            "Cannot make %s (level %d) absolute in %s", relative, level, module_name
+        )
+        return None
+    package = package[: len(package) - up]
+    return ".".join([*package, relative] if relative else package)
+
+
+def _imported_names(
+    module_node: Any, *, module_name: str, is_package: bool
+) -> tuple[ImportedName, ...]:
+    """Return names bound by ``from m import X`` and ``from m cimport X``.
+
+    ``import m`` binds a module, never a member, and star imports name nothing, so
+    neither is recorded. The first binding of each local name is kept.
+    """
+    imports: dict[str, ImportedName] = {}
+    for node in _module_statements(module_node):
+        node_type = type(node).__name__
+        if node_type == "FromCImportStatNode":
+            module = _absolute_module(
+                module_name,
+                str(node.module_name or ""),
+                int(getattr(node, "relative_level", 0) or 0),
+                is_package,
+            )
+            if module is None:
+                continue
+            for position, name, as_name in getattr(node, "imported_names", ()) or ():
+                local_name = str(as_name or name)
+                imports.setdefault(
+                    local_name,
+                    ImportedName(local_name, module, str(name), "cimport", position[1]),
+                )
+        elif isinstance(node, FromImportStatNode):
+            import_node = getattr(node, "module", None)
+            relative = _text(getattr(getattr(import_node, "module_name", None), "value", None))
+            module = _absolute_module(
+                module_name,
+                relative or "",
+                int(getattr(import_node, "level", 0) or 0),
+                is_package,
+            )
+            if module is None:
+                continue
+            for imported, target in getattr(node, "items", ()):
+                if str(imported) == "*":
+                    logger.debug("Ignoring a star import from %s", module)
+                    continue
+                if type(target).__name__ != "NameNode":
+                    continue
+                local_name = str(target.name)
+                imports.setdefault(
+                    local_name,
+                    ImportedName(local_name, module, str(imported), "import", node.pos[1]),
+                )
+    return tuple(imports.values())
+
+
+_MODULE_ALL = "__all__"
+_ALL_SEQUENCE_NODES = frozenset({"ListNode", "TupleNode"})
+_ALL_STRING_NODES = frozenset({"UnicodeNode", "StringNode"})
+
+
+def _module_all(
+    module_node: Any, source_path: Path, module_name: str
+) -> tuple[tuple[str, ...] | None, ParseDiagnostic | None]:
+    """Read a literal ``__all__``; warn when it is assigned more than once or computed.
+
+    Only one assignment of a list or tuple of string literals is read. Augmented
+    assignments and method calls on ``__all__`` (``append``, ``extend``) make it
+    unreadable without running the module.
+    """
+    assignments: list[Any] = []
+    mutations: list[Any] = []
+    for node in _module_statements(module_node):
+        if isinstance(node, SingleAssignmentNode):
+            target = getattr(node, "lhs", None)
+            if type(target).__name__ == "NameNode" and str(target.name) == _MODULE_ALL:
+                assignments.append(node)
+        elif type(node).__name__ == "ExprStatNode" and _mentions_module_all(node):
+            mutations.append(node)
+    if not assignments and not mutations:
+        return None, None
+    values = _literal_strings(assignments[0].rhs) if len(assignments) == 1 else None
+    if values is not None and not mutations:
+        return values, None
+    first = min((*assignments, *mutations), key=lambda node: tuple(node.pos[1:3]))
+    message = (
+        f"Ignoring __all__ of module {module_name}: only one literal list or tuple of "
+        "strings is supported"
+    )
+    logger.debug(
+        "%s (%d assignment(s), %d mutation(s))",
+        message,
+        len(assignments),
+        len(mutations),
+    )
+    diagnostic = ParseDiagnostic(
+        code="unsupported-module-all",
+        severity="warning",
+        message=message,
+        source_path=source_path,
+        line=first.pos[1],
+        column=first.pos[2],
+        raw_message="",
+    )
+    return None, diagnostic
+
+
+def _mentions_module_all(node: Any) -> bool:
+    """Return whether an expression statement uses ``__all__`` (``__all__.append(x)``)."""
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if type(current).__name__ == "NameNode" and str(current.name) == _MODULE_ALL:
+            return True
+        stack.extend(_child_nodes(current))
+    return False
+
+
+def _literal_strings(expression: Any) -> tuple[str, ...] | None:
+    """Return the strings of a list or tuple literal; None for anything else."""
+    if type(expression).__name__ not in _ALL_SEQUENCE_NODES:
+        return None
+    values: list[str] = []
+    for item in getattr(expression, "args", None) or ():
+        if type(item).__name__ not in _ALL_STRING_NODES:
+            return None
+        value = getattr(item, "value", None)
+        if value is None:
+            return None
+        values.append(value.decode() if isinstance(value, bytes) else str(value))
+    return tuple(values)
+
+
 def _python_property_roles(
     module_node: Any, names: _ModuleNames
 ) -> dict[tuple[int, int, str], str]:
@@ -1003,6 +1227,7 @@ def _python_property(
         signature=_property_signature(
             str(node.name), getattr(node, "return_type_annotation", None)
         ),
+        untyped_signature=f"property {node.name}",
         type_spelling=None,
         docstring=_text(getattr(node, "doc", None)),
         visibility=str(getattr(node, "visibility", "public")),
@@ -1044,6 +1269,7 @@ def _extension_property(
         signature=_property_signature(
             str(node.name), getattr(getter, "return_type_annotation", None)
         ),
+        untyped_signature=f"property {node.name}",
         type_spelling=None,
         docstring=_text(getattr(node, "doc", None))
         or _text(getattr(getter, "doc", None)),
@@ -1149,33 +1375,37 @@ def _function_declaration(
 ) -> Declaration:
     return_type = str(function_type.return_type)
     argument_types = tuple(str(argument.type) for argument in function_type.args)
-    argument_names = [
-        " ".join(part for part in (str(argument.type), str(argument.name)) if part)
+    parameters = tuple(
+        Parameter(str(argument.name or ""), "c", str(argument.type), None, annotated=False)
         for argument in function_type.args
-    ]
-    if function_type.has_varargs:
-        argument_names.append("...")
+    )
+    varargs = bool(function_type.has_varargs)
 
     prefix = "cpdef" if function_type.is_overridable else "cdef"
-    signature = (
-        f"{prefix} {return_type} {function_name}"
-        f"({', '.join(argument_names)})"
-    )
+    suffix = ""
     exception_value = function_type.exception_value
     if function_type.exception_check == "+":
-        signature += " except +"
+        suffix += " except +"
     elif exception_value is not None:
         exception_marker = "?" if function_type.exception_check else ""
-        signature += f" except{exception_marker} {exception_value}"
+        suffix += f" except{exception_marker} {exception_value}"
     elif function_type.exception_check:
-        signature += " except *"
+        suffix += " except *"
     if function_type.nogil:
-        signature += " nogil"
+        suffix += " nogil"
+    typed_parameters = format_parameters(parameters, typed=True, varargs=varargs)
+    untyped_parameters = format_parameters(parameters, typed=False, varargs=varargs)
+    signature = f"{prefix} {return_type} {function_name}({typed_parameters}){suffix}"
+    untyped_signature = f"{prefix} {function_name}({untyped_parameters}){suffix}"
+    hint_return_type = None if return_type == "void" else return_type
+    logger.debug(
+        "Parameters of %s: %s; return %s", qualified_name, parameters, hint_return_type
+    )
 
     signature_key = (
         return_type,
         *argument_types,
-        f"varargs:{bool(function_type.has_varargs)}",
+        f"varargs:{varargs}",
         f"optional:{function_type.optional_arg_count}",
         f"nogil:{bool(function_type.nogil)}",
     )
@@ -1190,81 +1420,85 @@ def _function_declaration(
         line=line,
         member_parent=member_parent,
         signature_key=signature_key,
+        parameters=parameters,
+        return_type=hint_return_type,
+        untyped_signature=untyped_signature,
     )
 
 
-def _python_function_signature(node: Any) -> str:
-    arguments: list[str] = []
-    saw_keyword_separator = False
-    positional_only_count = 0
+def _python_parameters(
+    node: Any, function_name: str
+) -> tuple[tuple[Parameter, ...], str | None]:
+    """Return the parameters of a ``def`` in signature order, and its return annotation.
 
+    The order is positional-only, positional, ``*args``, keyword-only, ``**kwargs``.
+    A C-typed argument (``int a``) keeps its C type with ``annotated=False``.
+    """
+    positional: list[Parameter] = []
+    keyword_only: list[Parameter] = []
     for argument in getattr(node, "args", ()) or ():
         name = _python_argument_name(argument)
         if not name:
+            logger.debug("Skipping an unnamed argument of %s", function_name)
             continue
-        if getattr(argument, "pos_only", False):
-            positional_only_count += 1
-        annotation = _python_expression_spelling(
-            getattr(argument, "annotation", None)
-        )
+        annotation = _python_expression_spelling(getattr(argument, "annotation", None))
+        argument_type = getattr(argument, "type", None)
+        annotated = True
+        type_spelling: str | None = annotation or None
+        if type_spelling is None and argument_type is not None and not getattr(
+            argument_type, "is_pyobject", True
+        ):
+            type_spelling = str(argument_type)
+            annotated = False
         default = getattr(argument, "default", None)
-        if annotation:
-            name = f"{name}: {annotation}"
-        if default is not None:
-            name = f"{name}={_python_expression_spelling(default)}"
         if getattr(argument, "pos_only", False):
-            arguments.append(name)
-            continue
-        if getattr(argument, "kw_only", False):
-            if not saw_keyword_separator:
-                arguments.append("*")
-                saw_keyword_separator = True
-            arguments.append(name)
-            continue
-        arguments.append(name)
+            kind = "positional_only"
+        elif getattr(argument, "kw_only", False):
+            kind = "keyword_only"
+        else:
+            kind = "positional_or_keyword"
+        parameter = Parameter(
+            name,
+            kind,
+            type_spelling,
+            _python_expression_spelling(default) if default is not None else None,
+            annotated=annotated,
+        )
+        (keyword_only if kind == "keyword_only" else positional).append(parameter)
 
-    positional_count = sum(
-        not getattr(argument, "kw_only", False)
-        for argument in getattr(node, "args", ()) or ()
+    star: list[Parameter] = []
+    for attribute, kind in (("star_arg", "var_positional"), ("starstar_arg", "var_keyword")):
+        argument = getattr(node, attribute, None)
+        if argument is None:
+            continue
+        annotation = _python_expression_spelling(getattr(argument, "annotation", None))
+        star.append(
+            Parameter(_python_argument_name(argument), kind, annotation or None, None)
+        )
+
+    var_positional = [item for item in star if item.kind == "var_positional"]
+    var_keyword = [item for item in star if item.kind == "var_keyword"]
+    parameters = (*positional, *var_positional, *keyword_only, *var_keyword)
+    return_type = (
+        _python_expression_spelling(getattr(node, "return_type_annotation", None)) or None
     )
-    if positional_only_count and positional_count:
-        arguments.insert(
-            positional_only_count,
-            "/",
-        )
+    return parameters, return_type
 
-    star_arg = getattr(node, "star_arg", None)
-    if star_arg is not None:
-        name = _python_argument_name(star_arg)
-        annotation = _python_expression_spelling(
-            getattr(star_arg, "annotation", None)
-        )
-        if annotation:
-            name = f"{name}: {annotation}"
-        arguments.append(f"*{name}")
 
-    starstar_arg = getattr(node, "starstar_arg", None)
-    if starstar_arg is not None:
-        name = _python_argument_name(starstar_arg)
-        annotation = _python_expression_spelling(
-            getattr(starstar_arg, "annotation", None)
-        )
-        if annotation:
-            name = f"{name}: {annotation}"
-        arguments.append(f"**{name}")
-
+def _python_function_signature(
+    node: Any,
+    parameters: tuple[Parameter, ...],
+    return_type: str | None,
+    *,
+    typed: bool,
+) -> str:
+    """Spell a ``def`` signature; the untyped form has no return annotation."""
     entry = getattr(node, "entry", None)
-    function_name = str(
-        getattr(node, "name", None)
-        or getattr(entry, "name", "")
-    )
+    function_name = str(getattr(node, "name", None) or getattr(entry, "name", ""))
     prefix = "async def" if getattr(node, "is_async_def", False) else "def"
-    signature = f"{prefix} {function_name}({', '.join(arguments)})"
-    return_annotation = _python_expression_spelling(
-        getattr(node, "return_type_annotation", None)
-    )
-    if return_annotation:
-        signature += f" -> {return_annotation}"
+    signature = f"{prefix} {function_name}({format_parameters(parameters, typed=typed)})"
+    if typed and return_type:
+        signature += f" -> {return_type}"
     return signature
 
 
@@ -1365,9 +1599,29 @@ def _dotted_spelling(expression: Any) -> str | None:
     return None
 
 
+_STRING_NODES = frozenset({"UnicodeNode", "StringNode", "BytesNode"})
+
+
+def _string_literal_spelling(expression: Any) -> str | None:
+    """Spell a string or bytes literal with its quotes; None for other nodes."""
+    if type(expression).__name__ == "DefaultLiteralArgNode":
+        expression = getattr(expression, "arg", None)
+    if type(expression).__name__ not in _STRING_NODES:
+        return None
+    value = getattr(expression, "value", None)
+    if isinstance(value, bytes):
+        return repr(bytes(value))
+    if value is None:
+        return None
+    return repr(str(value))
+
+
 def _python_expression_spelling(expression: Any) -> str:
     if expression is None:
         return ""
+    literal = _string_literal_spelling(expression)
+    if literal is not None:
+        return literal
     for attribute in ("name", "value", "pymember"):
         value = getattr(expression, attribute, None)
         if value is not None:

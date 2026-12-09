@@ -224,7 +224,7 @@ def test_python_declarations_are_parsed_from_pyx(document_module, tmp_path: Path
     method = declarations["sample.CContainer.method"]
 
     assert greet.kind == "function"
-    assert greet.signature == "def greet(name: str, punctuation=!) -> str"
+    assert greet.signature == "def greet(name: str, punctuation='!') -> str"
     assert greet.docstring == "Greet someone."
     assert greet.source_path == (tmp_path / "cython/sample.pyx").resolve()
     assert greet.line == 1

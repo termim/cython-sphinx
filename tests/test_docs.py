@@ -98,12 +98,12 @@ EXPECTED_RECORDS_SIGNATURES = (
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
 EXPECTED_SHAPES_SIGNATURES = (
     "cpdef double shapes.scale(double value, double factor)",
-    "cdef class shapes.Circle(radius=1.0)",
+    "cdef class shapes.Circle(double radius=1.0)",
     "cpdef double shapes.Circle.area(",
     "class shapes.Canvas()",
     "def shapes.Canvas.add(self, shape)",
     # Constructor parameters inherited from geometry.Point.__init__.
-    "cdef class shapes.Marker(x=0.0, y=0.0)",
+    "cdef class shapes.Marker(double x=0.0, double y=0.0)",
     "def shapes.Marker.describe(self)",
     "cpdef double shapes.Marker.norm(",
 )

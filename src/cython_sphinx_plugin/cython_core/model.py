@@ -23,6 +23,43 @@ DeclarationKind = Literal[
 # The canonical order of declaration kinds, taken from the type so they cannot drift.
 DECLARATION_KINDS: tuple[str, ...] = get_args(DeclarationKind)
 DiagnosticSeverity = Literal["error", "warning", "note"]
+ParameterKind = Literal[
+    "positional_only",
+    "positional_or_keyword",
+    "var_positional",
+    "keyword_only",
+    "var_keyword",
+    "c",
+]
+
+ImportKind = Literal["import", "cimport"]
+
+
+@dataclass(frozen=True)
+class ImportedName:
+    """One name bound by ``from m import X`` or ``from m cimport X``; ``m`` is absolute."""
+
+    local_name: str
+    module_name: str
+    imported_name: str
+    kind: ImportKind
+    line: int
+
+
+@dataclass(frozen=True)
+class Parameter:
+    """One parameter as written: its kind, type or annotation, and default.
+
+    ``annotated`` is ``False`` when ``type_spelling`` is a C type (every ``c``
+    parameter, and C-typed ``def`` parameters such as ``int a``), so the typed
+    spelling is ``int a`` rather than ``a: int``.
+    """
+
+    name: str
+    kind: ParameterKind
+    type_spelling: str | None
+    default: str | None
+    annotated: bool = True
 
 
 @dataclass(frozen=True)
@@ -41,7 +78,12 @@ class ClassBase:
 
 @dataclass(frozen=True)
 class Declaration:
-    """A normalized Cython declaration with its compiler source location."""
+    """A normalized Cython declaration with its compiler source location.
+
+    ``parameters`` and ``return_type`` exist for functions; ``untyped_signature`` is
+    ``signature`` without types (functions, variables, fields, properties); ``value``
+    is an enumerator's value.
+    """
 
     qualified_name: str
     kind: DeclarationKind
@@ -57,6 +99,10 @@ class Declaration:
     # The 1-based line of the first docstring line when it differs from ``line``;
     # only ``#:`` doc comments set it.
     docstring_line: int | None = field(default=None, repr=False)
+    parameters: tuple[Parameter, ...] | None = field(default=None, repr=False)
+    return_type: str | None = field(default=None, repr=False)
+    untyped_signature: str | None = field(default=None, repr=False)
+    value: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -96,3 +142,6 @@ class ModuleParseResult:
     module_docstring: str | None = None
     module_docstring_path: Path | None = None
     module_docstring_line: int | None = None
+    # The literal ``__all__`` of the module; None when absent or not readable.
+    module_all: tuple[str, ...] | None = None
+    imports: tuple[ImportedName, ...] = ()

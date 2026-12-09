@@ -92,6 +92,26 @@ def document_module(tmp_path: Path):
 
 
 @pytest.fixture
+def parse_module(tmp_path: Path):
+    """Write Cython sources and return the parser's ``ModuleParseResult``."""
+    from cython_sphinx_plugin.cython_core.parser import parse_module_sources
+    from cython_sphinx_plugin.services.source_resolver import resolve_module_source
+
+    def parse(
+        files: Mapping[str, str],
+        *,
+        module_name: str = "sample",
+        include_files: Mapping[str, str] | None = None,
+    ):
+        search_paths = _write_cython_sources(tmp_path, files, include_files)
+        resolution = resolve_module_source(module_name, search_paths)
+        assert resolution.sources is not None, resolution.issues
+        return parse_module_sources(resolution.sources, resolution.include_dirs)
+
+    return parse
+
+
+@pytest.fixture
 def document_object(tmp_path: Path):
     """Write Cython sources and document one class, method, or function."""
     from cython_sphinx_plugin.services.cython_documentation_service import (
