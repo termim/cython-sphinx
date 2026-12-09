@@ -1442,14 +1442,11 @@ def _python_parameters(
             logger.debug("Skipping an unnamed argument of %s", function_name)
             continue
         annotation = _python_expression_spelling(getattr(argument, "annotation", None))
-        argument_type = getattr(argument, "type", None)
         annotated = True
         type_spelling: str | None = annotation or None
-        if type_spelling is None and argument_type is not None and not getattr(
-            argument_type, "is_pyobject", True
-        ):
-            type_spelling = str(argument_type)
-            annotated = False
+        if type_spelling is None:
+            type_spelling = _declared_argument_type(argument)
+            annotated = type_spelling is None
         default = getattr(argument, "default", None)
         if getattr(argument, "pos_only", False):
             kind = "positional_only"
@@ -1483,6 +1480,26 @@ def _python_parameters(
         _python_expression_spelling(getattr(node, "return_type_annotation", None)) or None
     )
     return parameters, return_type
+
+
+def _declared_argument_type(argument: Any) -> str | None:
+    """Return the Cython type written before a ``def`` argument (``int a``, ``Point p``).
+
+    An untyped argument is a plain Python object and has none; neither has the
+    receiver of an extension type method, whose type Cython infers.
+    """
+    if getattr(argument, "is_self_arg", False):
+        return None
+    argument_type = getattr(argument, "type", None)
+    if argument_type is None:
+        return None
+    if getattr(argument_type, "is_builtin_type", False):
+        return str(getattr(argument_type, "name", argument_type))
+    if getattr(argument_type, "is_extension_type", False) or not getattr(
+        argument_type, "is_pyobject", True
+    ):
+        return str(argument_type)
+    return None
 
 
 def _python_function_signature(

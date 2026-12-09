@@ -177,3 +177,24 @@ def test_kinds_without_parameters(document_module) -> None:
         assert declaration.return_type is None, name
         assert declaration.untyped_signature is None, name
         assert declaration.value is None, name
+
+
+def test_def_extension_and_builtin_types_are_kept(document_module) -> None:
+    declarations = _declarations(
+        document_module,
+        {
+            "mod.pyx": (
+                "cdef class P:\n"
+                "    def m(self, P other, list xs, y):\n"
+                "        pass\n"
+            )
+        },
+    )
+
+    m = declarations["mod.P.m"]
+    assert m.signature == "def m(self, P other, list xs, y)"
+    assert m.parameters[0] == Parameter("self", "positional_or_keyword", None, None)
+    assert m.parameters[1] == Parameter(
+        "other", "positional_or_keyword", "P", None, annotated=False
+    )
+    assert m.parameters[2].type_spelling == "list"
