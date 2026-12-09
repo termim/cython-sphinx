@@ -225,6 +225,35 @@ def test_a_hand_written_module_wins_over_an_automatic_one(make_sphinx_project) -
     assert 'href="b.html#cython-module-' in index
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("hand_written", ["a", "z"])
+def test_a_hand_written_module_owns_the_target_in_any_read_order(
+    make_sphinx_project, workers: int, hand_written: str
+) -> None:
+    # Pages are read in name order (``a`` before ``index`` before ``z``); a parallel
+    # build merges them in any order. The hand-written page owns the target either way,
+    # and an automatic page fills in the synopsis it left empty.
+    automatic = "z" if hand_written == "a" else "a"
+    project = make_sphinx_project(
+        cython_files=MOD,
+        pages={
+            "index.rst": f"API\n===\n\n.. toctree::\n\n   {hand_written}\n   {automatic}\n",
+            f"{hand_written}.rst": "H\n=\n\n.. cython:module:: mod\n   :platform: Linux\n",
+            f"{automatic}.rst": "A\n=\n\n.. autocython:: mod\n   :synopsis: From auto.\n",
+        },
+    )
+    name = f"order-{hand_written}-{workers}"
+    result = build_sphinx(project, workers=workers, output_name=name)
+    assert_sphinx_success(result)
+
+    assert "Duplicate" not in _output(result)
+    index = _read(project, "cython-modindex.html", name)
+    assert f'href="{hand_written}.html#cython-module-' in index
+    assert "From auto." in index
+    assert "Linux" in index
+    assert _inventory(project, name)["mod"] == "cython:module"
+
+
 def test_two_hand_written_module_directives_warn(make_sphinx_project) -> None:
     page = "API\n===\n\n.. cython:module:: mod\n\n.. cython:module:: mod\n"
     project = _project(make_sphinx_project, page)

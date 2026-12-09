@@ -267,6 +267,25 @@ def test_autoexception_documents_a_cdef_class_exception(make_sphinx_project) -> 
     assert cython_signatures(_html(project)) == ["cdef class errs.CError"]
 
 
+def test_cdef_class_exception_references_resolve_like_autodoc(make_sphinx_project) -> None:
+    # As with py:exc and py:class, an exception answers exc, class, and base, not type.
+    page = (
+        "API\n===\n\n.. cython:autoexception:: errs.CError\n\n"
+        "See :cython:exc:`errs.CError`, :cython:class:`errs.CError`, and "
+        ":cython:type:`errs.CError`.\n"
+    )
+    project = make_sphinx_project(
+        cython_files={"errs.pyx": 'cdef class CError(Exception):\n    """C error."""\n'},
+        pages={"index.rst": page},
+    )
+    result = build_sphinx(project, warning_is_error=False)
+
+    assert cython_reference_types(_html(project)) == {"exception"}
+    unresolved = [line for line in _warnings(result) if "cross-reference" in line]
+    assert len(unresolved) == 1, unresolved
+    assert "Unresolved Cython type cross-reference to 'errs.CError'" in unresolved[0]
+
+
 def test_short_type_reference_prefers_an_extension_type(make_sphinx_project) -> None:
     project = make_sphinx_project(
         cython_files={
