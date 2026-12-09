@@ -165,7 +165,9 @@ class CythonObjectDescription(ObjectDescription[str]):
 
 
 # Object types whose signature may carry constructor parameters.
-_CLASS_TYPES = frozenset({"class", "type"})
+_CLASS_TYPES = frozenset({"class", "type", "exception"})
+# The separator after the name in signatures such as ``property x: int``, ``RED = 1``.
+_NAME_SEPARATORS: dict[str, str] = {"field": ":", "property": ":", "enumerator": "="}
 # The role of the Bases line; an undocumented base is not a broken reference.
 _BASE_ROLE = "base"
 
@@ -181,19 +183,31 @@ class CythonDomain(Domain):
         "function": ObjType("Cython function", "func"),
         "class": ObjType("Python class", "class", "base"),
         "type": ObjType("Cython extension type", "type", "base"),
-        "field": ObjType("Cython field", "field"),
+        "field": ObjType("Cython field", "field", "attr"),
+        "property": ObjType("Cython property", "prop", "attr"),
+        "data": ObjType("Cython variable", "data"),
+        "struct": ObjType("C struct", "struct", "type"),
+        "union": ObjType("C union", "union", "type"),
+        "enum": ObjType("C enum", "enum", "type"),
+        "enumerator": ObjType("C enumerator", "enumerator"),
+        "ctypedef": ObjType("C typedef", "ctypedef", "type"),
+        "exception": ObjType("Python exception", "exc", "class", "base"),
     }
-    directives = {
-        "function": CythonObjectDescription,
-        "class": CythonObjectDescription,
-        "type": CythonObjectDescription,
-        "field": CythonObjectDescription,
-    }
+    directives = {name: CythonObjectDescription for name in object_types}
     roles = {
         "func": XRefRole(fix_parens=True),
         "class": XRefRole(),
         "type": XRefRole(),
         "field": XRefRole(),
+        "attr": XRefRole(),
+        "prop": XRefRole(),
+        "data": XRefRole(),
+        "struct": XRefRole(),
+        "union": XRefRole(),
+        "enum": XRefRole(),
+        "enumerator": XRefRole(),
+        "ctypedef": XRefRole(),
+        "exc": XRefRole(),
         # The Bases line: a class or type that is not documented anywhere is shown
         # as text without a warning, like autodoc's ``py:class`` outside nitpicky.
         "base": XRefRole(),
@@ -419,8 +433,10 @@ def _qualified_name(signature: str, object_type: str) -> str:
         prefix = signature.split("(", maxsplit=1)[0]
     elif object_type in _CLASS_TYPES:
         prefix = signature.split("(", maxsplit=1)[0]
-    elif object_type == "field":
-        prefix = signature.split(":", maxsplit=1)[0]
+    elif object_type in _NAME_SEPARATORS:
+        separator = _NAME_SEPARATORS[object_type]
+        logger.debug("Cython %s name ends at %r", object_type, separator)
+        prefix = signature.split(separator, maxsplit=1)[0]
 
     parts = prefix.split()
     if not parts:
@@ -442,8 +458,8 @@ def _signature_with_display_name(
 ) -> str:
     if object_type == "function" or object_type in _CLASS_TYPES:
         header = signature.partition("(")[0]
-    elif object_type == "field":
-        header = signature.partition(":")[0]
+    elif object_type in _NAME_SEPARATORS:
+        header = signature.partition(_NAME_SEPARATORS[object_type])[0]
     else:
         header = signature
 

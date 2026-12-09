@@ -1,6 +1,7 @@
 """Cython compiler adapter and normalized declaration models."""
 
 from cython_sphinx_plugin.cython_core.model import (
+    DECLARATION_KINDS,
     ClassBase,
     Declaration,
     DeclarationKind,
@@ -11,6 +12,7 @@ from cython_sphinx_plugin.cython_core.model import (
 from cython_sphinx_plugin.cython_core.parser import parse_module_sources
 
 __all__ = [
+    "DECLARATION_KINDS",
     "ClassBase",
     "Declaration",
     "DeclarationKind",

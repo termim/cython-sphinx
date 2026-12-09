@@ -10,17 +10,21 @@ from pathlib import Path
 from typing import Final, Literal
 
 from cython_sphinx_plugin.cython_core.model import (
+    DECLARATION_KINDS,
     Declaration,
     ModuleParseResult,
     ParseDiagnostic,
 )
 from cython_sphinx_plugin.cython_core.parser import parse_module_sources
 from cython_sphinx_plugin.services.inheritance import (
+    C_TYPE_KINDS,
     BaseResolver,
     DocstringSource,
     ResolvedBase,
     inherited_docstring,
+    has_members,
     inherited_members as inherited_members_of,
+    is_c_type,
     is_class,
     short_name,
     unresolved_base_issue,
@@ -33,7 +37,9 @@ from cython_sphinx_plugin.services.source_resolver import (
     resolve_module_source,
 )
 
-ObjectKind = Literal["class", "method", "function"]
+ObjectKind = Literal[
+    "class", "method", "function", "data", "attribute", "property", "exception", "type"
+]
 MemberOrder = Literal["alphabetical", "bysource", "groupwise"]
 SkipReason = Literal["excluded", "extern", "undocumented", "private", "special"]
 ParentKind = Literal["module", "class"]
@@ -41,7 +47,16 @@ ParentKind = Literal["module", "class"]
 logger = logging.getLogger(__name__)
 
 # Name components a target needs after its module: ``Class.method`` for a method.
-_OBJECT_COMPONENTS: dict[str, int] = {"class": 1, "method": 2, "function": 1}
+_OBJECT_COMPONENTS: dict[str, int] = {
+    "class": 1,
+    "method": 2,
+    "function": 1,
+    "data": 1,
+    "attribute": 2,
+    "property": 2,
+    "exception": 1,
+    "type": 1,
+}
 
 
 # autodoc's pattern for special ``__name__`` members.
@@ -244,11 +259,10 @@ def rendered_entries(
 def count_declarations(
     declarations: tuple[Declaration, ...],
 ) -> tuple[tuple[str, int], ...]:
-    """Count declarations per declaration kind, in a fixed kind order."""
-    kinds = ("function", "python_class", "extension_type", "field")
+    """Count declarations per declaration kind, in ``DECLARATION_KINDS`` order."""
     return tuple(
         (kind, sum(declaration.kind == kind for declaration in declarations))
-        for kind in kinds
+        for kind in DECLARATION_KINDS
     )
 
 
@@ -408,7 +422,7 @@ def _object_inheritance_scope(
     needs the members it inherits, so that it can be named as autodoc allows. A
     module-level function needs none.
     """
-    if object_kind == "class":
+    if object_kind in ("class", "exception"):
         return frozenset({qualified_target}), options.inherited_members
     if object_kind != "method":
         return frozenset(), None
@@ -592,9 +606,10 @@ def _select_module_members(
     if members is None:
         logger.debug("No :members: requested; no member candidates")
         return _Selection()
+    c_types = _c_type_names(declarations)
     if isinstance(members, _All):
         candidates = [(item, False) for item in declarations]
-        entries = _member_entries(candidates, options)
+        entries = _member_entries(candidates, options, c_types)
         return _Selection(entries=_order_entries(entries, options.member_order))
 
     listed = {
@@ -605,7 +620,7 @@ def _select_module_members(
     listed_classes = {
         item.qualified_name
         for item in declarations
-        if is_class(item) and item.qualified_name in listed
+        if has_members(item) and item.qualified_name in listed
     }
     candidates = [
         (item, item.qualified_name in listed)
@@ -623,17 +638,28 @@ def _select_module_members(
         sorted(listed),
         unmatched,
     )
-    entries = _order_entries(_member_entries(candidates, options), options.member_order)
+    entries = _order_entries(
+        _member_entries(candidates, options, c_types), options.member_order
+    )
     return _Selection(entries=entries, unmatched_members=unmatched)
+
+
+def _c_type_names(declarations: tuple[Declaration, ...]) -> frozenset[str]:
+    """Return the qualified names of the C types (struct, union, enum)."""
+    return frozenset(item.qualified_name for item in declarations if is_c_type(item))
 
 
 def _member_entries(
     candidates: list[tuple[Declaration, bool]],
     options: MemberOptions,
+    c_types: frozenset[str],
 ) -> tuple[DocumentationEntry, ...]:
     entries = []
     for declaration, listed in candidates:
-        reason = _skip_reason(declaration, options, listed=listed)
+        if declaration.member_parent in c_types:
+            reason = _c_type_member_reason(declaration, options)
+        else:
+            reason = _skip_reason(declaration, options, listed=listed)
         parent_kind: ParentKind = (
             "module" if declaration.member_parent is None else "class"
         )
@@ -653,6 +679,28 @@ def _member_entries(
             )
         )
     return tuple(entries)
+
+
+def _c_type_member_reason(
+    declaration: Declaration, options: MemberOptions
+) -> SkipReason | None:
+    """Skip a field or value of a C type only when ``exclude-members`` names it.
+
+    C types document their fields and values as part of their definition, as the
+    C domain does, so the docstring and privacy rules do not apply to them.
+    """
+    reason: SkipReason | None = (
+        "excluded"
+        if short_name(declaration.qualified_name) in options.exclude_members
+        else None
+    )
+    logger.debug(
+        "Member %s of C type %s is part of its definition; skip reason: %s",
+        declaration.qualified_name,
+        declaration.member_parent,
+        reason,
+    )
+    return reason
 
 
 def _skip_reason(
@@ -706,8 +754,16 @@ def _split_meta_fields(docstring: str | None) -> tuple[str, set[str]]:
     return "\n".join(kept), meta
 
 
-# autodoc's ``member_order`` ranks for ``groupwise`` ordering.
-_GROUP_RANKS: dict[str, int] = {"class": 20, "function": 30, "method": 50, "field": 60}
+# autodoc's ``member_order`` ranks for ``groupwise`` ordering: module 0, exception 10,
+# class 20, function 30, data 40, method 50, property and attribute 60.
+_GROUP_RANKS: dict[str, int] = {
+    "exception": 10,
+    "class": 20,
+    "function": 30,
+    "data": 40,
+    "method": 50,
+    "attribute": 60,
+}
 
 
 def _order_entries(
@@ -734,6 +790,15 @@ def _order_entries(
         rank = _group_rank(entry.declaration) if member_order == "groupwise" else 0
         return (rank, name, index)
 
+    ranks = (
+        [
+            (entry.declaration.qualified_name, _group_rank(entry.declaration))
+            for entry in entries
+        ]
+        if member_order == "groupwise"
+        else []
+    )
+
     ordered: list[DocumentationEntry] = []
     visited: set[str | None] = set()
 
@@ -747,19 +812,29 @@ def _order_entries(
 
     walk(None)
     logger.debug(
-        "Ordered %d Cython entries by %s: %s",
+        "Ordered %d Cython entries by %s: %s; ranks: %s",
         len(ordered),
         member_order,
         [entry.declaration.qualified_name for entry in ordered],
+        ranks,
     )
     return tuple(ordered)
 
 
 def _group_rank(declaration: Declaration) -> int:
-    if is_class(declaration):
+    kind = declaration.kind
+    if kind == "exception":
+        return _GROUP_RANKS["exception"]
+    if is_class(declaration) or is_c_type(declaration) or kind == "ctypedef":
         return _GROUP_RANKS["class"]
-    if declaration.kind == "field":
-        return _GROUP_RANKS["field"]
+    if kind == "enumerator":
+        # A value of an anonymous enum has no parent type: it is module data.
+        group = "data" if declaration.member_parent is None else "attribute"
+        return _GROUP_RANKS[group]
+    if kind == "variable":
+        return _GROUP_RANKS["data"]
+    if kind in ("field", "property"):
+        return _GROUP_RANKS["attribute"]
     if declaration.member_parent is None:
         return _GROUP_RANKS["function"]
     return _GROUP_RANKS["method"]
@@ -804,17 +879,28 @@ def _select_object(
         )
 
     logger.debug(
-        "Matched %d declaration(s) for Cython %s %s",
-        len(matching),
+        "Object kind %s matched %d declaration(s) of kinds %s for %s",
         object_kind,
+        len(matching),
+        sorted({item.kind for item in matching}),
         qualified_target,
     )
     targets = tuple(DocumentationEntry(item, is_target=True) for item in matching)
+    direct = [item for item in declarations if item.member_parent == qualified_target]
+    c_types = _c_type_names(declarations)
+    if object_kind == "type":
+        candidates = [(item, False) for item in direct]
+        logger.debug(
+            "Members of C type %s: %s",
+            qualified_target,
+            [item.qualified_name for item in direct],
+        )
+        entries = (*targets, *_member_entries(candidates, options, c_types))
+        return _Selection(entries=_order_entries(entries, options.member_order))
     members = options.members
-    if object_kind != "class" or members is None:
+    if object_kind not in ("class", "exception") or members is None:
         return _Selection(entries=targets)
 
-    direct = [item for item in declarations if item.member_parent == qualified_target]
     unmatched: tuple[str, ...] = ()
     if isinstance(members, _All):
         candidates = [(item, False) for item in direct]
@@ -831,19 +917,36 @@ def _select_object(
         [item.qualified_name for item, _ in candidates],
         unmatched,
     )
-    entries = (*targets, *_member_entries(candidates, options))
+    entries = (*targets, *_member_entries(candidates, options, c_types))
     return _Selection(
         entries=_order_entries(entries, options.member_order),
         unmatched_members=unmatched,
     )
 
 
+# The declaration kinds each object kind documents, besides classes (``is_class``),
+# enum values, and functions, which split by whether they have a parent.
+_OBJECT_KIND_DECLARATIONS: dict[str, frozenset[str]] = {
+    "exception": frozenset({"exception"}),
+    "data": frozenset({"variable"}),
+    "attribute": frozenset({"field"}),
+    "property": frozenset({"property"}),
+    "type": C_TYPE_KINDS | {"ctypedef"},
+}
+
+
 def _has_object_kind(declaration: Declaration, object_kind: ObjectKind) -> bool:
+    has_parent = declaration.member_parent is not None
     if object_kind == "class":
-        return declaration.kind in ("extension_type", "python_class")
-    if declaration.kind != "function":
-        return False
-    return (declaration.member_parent is not None) == (object_kind == "method")
+        return is_class(declaration)
+    if declaration.kind == "enumerator":
+        # A value of a named enum is an attribute of it; an anonymous one is data.
+        return object_kind == ("attribute" if has_parent else "data")
+    if declaration.kind == "function":
+        return object_kind in ("function", "method") and has_parent == (
+            object_kind == "method"
+        )
+    return declaration.kind in _OBJECT_KIND_DECLARATIONS.get(object_kind, frozenset())
 
 
 def _object_kind_label(declaration: Declaration) -> str:
@@ -852,6 +955,8 @@ def _object_kind_label(declaration: Declaration) -> str:
     return {
         "extension_type": "extension type",
         "python_class": "Python class",
+        "variable": "variable",
+        "field": "attribute",
     }.get(declaration.kind, declaration.kind)
 
 

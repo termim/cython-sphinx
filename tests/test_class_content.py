@@ -70,6 +70,13 @@ def test_constructor_choice_per_class_kind(kind, methods, expected) -> None:
     assert constructor_parameters(_class(kind), members) == expected
 
 
+@pytest.mark.parametrize("kind", ["python_class", "exception"])
+def test_exception_constructor_is_chosen_like_a_python_class(kind: str) -> None:
+    members = [_method("__init__", "self, code")]
+
+    assert constructor_parameters(_class(kind), members) == "code"
+
+
 def test_constructor_parameters_drop_self_and_the_return_annotation() -> None:
     init = Declaration(
         qualified_name="sample.Box.__init__",

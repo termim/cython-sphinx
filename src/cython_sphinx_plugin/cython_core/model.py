@@ -6,7 +6,34 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-DeclarationKind = Literal["function", "python_class", "extension_type", "field"]
+DeclarationKind = Literal[
+    "function",
+    "python_class",
+    "extension_type",
+    "field",
+    "property",
+    "variable",
+    "struct",
+    "union",
+    "enum",
+    "enumerator",
+    "ctypedef",
+    "exception",
+]
+DECLARATION_KINDS: tuple[str, ...] = (
+    "function",
+    "python_class",
+    "extension_type",
+    "field",
+    "property",
+    "variable",
+    "struct",
+    "union",
+    "enum",
+    "enumerator",
+    "ctypedef",
+    "exception",
+)
 DiagnosticSeverity = Literal["error", "warning", "note"]
 
 
@@ -39,6 +66,9 @@ class Declaration:
     member_parent: str | None = None
     signature_key: tuple[str, ...] = field(default=(), repr=False)
     bases: tuple[ClassBase, ...] = ()
+    # The 1-based line of the first docstring line when it differs from ``line``;
+    # only ``#:`` doc comments set it.
+    docstring_line: int | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

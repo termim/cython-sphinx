@@ -85,14 +85,22 @@ wrong kind produces one warning, and nothing is rendered.
 `autocython` and the single-object directives emit these directives; they can also be
 written by hand with a fully qualified signature.
 
-| Directive         | Object type                                               | Role           |
-| ----------------- | --------------------------------------------------------- | -------------- |
-| `cython:function` | Cython function (also Python `def` functions and methods) | `cython:func`  |
-| `cython:class`    | Python class                                              | `cython:class` |
-| `cython:type`     | Cython extension type                                     | `cython:type`  |
-| `cython:field`    | Cython field                                              | `cython:field` |
+| Directive           | Object type                                               | Roles                            |
+| ------------------- | --------------------------------------------------------- | -------------------------------- |
+| `cython:function`   | Cython function (also Python `def` functions and methods) | `cython:func`                    |
+| `cython:class`      | Python class                                              | `cython:class`                   |
+| `cython:type`       | Cython extension type                                     | `cython:type`                    |
+| `cython:field`      | Cython field (of an extension type, struct, or union)     | `cython:field`, `cython:attr`    |
+| `cython:property`   | Cython property (of an extension type or Python class)    | `cython:prop`, `cython:attr`     |
+| `cython:data`       | Cython module variable (`cdef` at module level)           | `cython:data`                    |
+| `cython:struct`     | C struct                                                  | `cython:struct`, `cython:type`   |
+| `cython:union`      | C union                                                   | `cython:union`, `cython:type`    |
+| `cython:enum`       | C enum (`cdef`, `cpdef`, or `ctypedef enum`)              | `cython:enum`, `cython:type`     |
+| `cython:enumerator` | C enum value                                              | `cython:enumerator`              |
+| `cython:ctypedef`   | C typedef (`ctypedef`)                                    | `cython:ctypedef`, `cython:type` |
+| `cython:exception`  | Python exception class                                    | `cython:exc`, `cython:class`     |
 
-All four directives accept the `display-name` option, which sets the visible label while
+All these directives accept the `display-name` option, which sets the visible label while
 the target keeps the fully qualified name, plus Sphinx's standard object description
 options such as `no-index`, `no-index-entry`, `no-contents-entry`, and `no-typesetting`.
 
@@ -105,13 +113,22 @@ the target.
 
 ## `cython` Domain Roles
 
-| Role           | Resolves to                                                                              | Example                                        | Details                                 |
-| -------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------- |
-| `cython:func`  | `cython:function` targets                                                                | `` :cython:func:`package.geometry.distance` `` | [Using autocython](using-autocython.md) |
-| `cython:class` | `cython:class` targets                                                                   | `` :cython:class:`package.geometry.Shape` ``   | [Using autocython](using-autocython.md) |
-| `cython:type`  | `cython:type` targets                                                                    | `` :cython:type:`package.geometry.Point` ``    | [Using autocython](using-autocython.md) |
-| `cython:field` | `cython:field` targets                                                                   | `` :cython:field:`package.geometry.Point.x` `` | [Using autocython](using-autocython.md) |
-| `cython:base`  | `cython:class` or `cython:type` targets; plain text, without a warning, when none exists | `` :cython:base:`package.geometry.Shape` ``    | [Using autocython](using-autocython.md) |
+| Role                | Resolves to                                                                                                   | Example                                               | Details                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------- |
+| `cython:func`       | `cython:function` targets                                                                                     | `` :cython:func:`package.geometry.distance` ``        | [Using autocython](using-autocython.md) |
+| `cython:class`      | `cython:class` and `cython:exception` targets                                                                 | `` :cython:class:`package.geometry.Shape` ``          | [Using autocython](using-autocython.md) |
+| `cython:type`       | `cython:type`, `cython:struct`, `cython:union`, `cython:enum`, and `cython:ctypedef` targets                  | `` :cython:type:`package.geometry.Point` ``           | [Using autocython](using-autocython.md) |
+| `cython:field`      | `cython:field` targets                                                                                        | `` :cython:field:`package.geometry.Point.x` ``        | [Using autocython](using-autocython.md) |
+| `cython:attr`       | `cython:field` and `cython:property` targets                                                                  | `` :cython:attr:`package.geometry.Point.x` ``         | [Using autocython](using-autocython.md) |
+| `cython:prop`       | `cython:property` targets                                                                                     | `` :cython:prop:`package.geometry.Shape.area` ``      | [Using autocython](using-autocython.md) |
+| `cython:data`       | `cython:data` targets                                                                                         | `` :cython:data:`package.geometry.counter` ``         | [Using autocython](using-autocython.md) |
+| `cython:struct`     | `cython:struct` targets                                                                                       | `` :cython:struct:`package.geometry.Pair` ``          | [Using autocython](using-autocython.md) |
+| `cython:union`      | `cython:union` targets                                                                                        | `` :cython:union:`package.geometry.Value` ``          | [Using autocython](using-autocython.md) |
+| `cython:enum`       | `cython:enum` targets                                                                                         | `` :cython:enum:`package.geometry.Color` ``           | [Using autocython](using-autocython.md) |
+| `cython:enumerator` | `cython:enumerator` targets                                                                                   | `` :cython:enumerator:`package.geometry.Color.RED` `` | [Using autocython](using-autocython.md) |
+| `cython:ctypedef`   | `cython:ctypedef` targets                                                                                     | `` :cython:ctypedef:`package.geometry.Size` ``        | [Using autocython](using-autocython.md) |
+| `cython:exc`        | `cython:exception` targets                                                                                    | `` :cython:exc:`package.geometry.ShapeError` ``       | [Using autocython](using-autocython.md) |
+| `cython:base`       | `cython:class`, `cython:type`, or `cython:exception` targets; plain text, without a warning, when none exists | `` :cython:base:`package.geometry.Shape` ``           | [Using autocython](using-autocython.md) |
 
 Use fully qualified names. Unresolved, ambiguous, and duplicate targets produce Sphinx
 warnings; see [Diagnostics](diagnostics.md). `cython:base` is the exception: the

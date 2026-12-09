@@ -429,3 +429,145 @@ def test_class_target_stays_first_and_its_members_are_ordered(document_object) -
     )
 
     assert _order(result) == ["Beta", "Beta.Inner", "Beta.alpha", "Beta.omega"]
+
+
+# --- New declaration kinds -----------------------------------------------------
+
+KINDS_PYX = (
+    "class E(Exception):\n"
+    '    """E."""\n'
+    "\n"
+    "class K:\n"
+    '    """K."""\n'
+    "\n"
+    "#: S.\n"
+    "cdef struct S:\n"
+    "    int x\n"
+    "\n"
+    "cdef enum En:\n"
+    '    """En."""\n'
+    "    ONE\n"
+    "\n"
+    "#: T.\n"
+    "ctypedef int T\n"
+    "\n"
+    "def f():\n"
+    '    """f."""\n'
+    "\n"
+    "#: v.\n"
+    "cdef int v\n"
+    "\n"
+    "cdef class C:\n"
+    '    """C."""\n'
+    "    #: a.\n"
+    "    cdef public int a\n"
+    "\n"
+    "    @property\n"
+    "    def p(self):\n"
+    '        """p."""\n'
+    "        return 1\n"
+    "\n"
+    "    def m(self):\n"
+    '        """m."""\n'
+)
+
+C_TYPES_PYX = (
+    "#: A point.\n"
+    "cdef struct Point:\n"
+    "    double x\n"
+    "    double y\n"
+    "\n"
+    "cdef enum Color:\n"
+    '    """Colors."""\n'
+    "    RED\n"
+    "    GREEN\n"
+)
+
+
+def _level(result, parent: str | None) -> list[str]:
+    return [
+        entry.declaration.qualified_name.removeprefix("sample.")
+        for entry in result.entries
+        if entry.declaration.member_parent == parent
+    ]
+
+
+def test_groupwise_order_uses_autodoc_ranks_for_new_kinds(document_module) -> None:
+    result = document_module(
+        {"sample.pyx": KINDS_PYX},
+        options=MemberOptions(members=ALL, member_order="groupwise"),
+    )
+
+    assert _level(result, None) == ["E", "C", "En", "K", "S", "T", "f", "v"]
+    assert _level(result, "sample.C") == ["C.m", "C.a", "C.p"]
+
+
+def test_members_of_a_c_type_are_kept_without_docstrings(document_module) -> None:
+    result = document_module(
+        {"sample.pyx": C_TYPES_PYX},
+        options=MemberOptions(members=ALL, undoc_members=False),
+    )
+
+    members = ("Point.x", "Point.y", "Color.RED", "Color.GREEN")
+    entries = {
+        entry.declaration.qualified_name.removeprefix("sample."): entry
+        for entry in result.entries
+    }
+    for name in members:
+        assert entries[name].default_skip is False, name
+        assert entries[name].parent_kind == "class", name
+    assert set(members) <= _shown(result)
+
+
+def test_c_type_members_respect_exclude_members(document_module) -> None:
+    result = document_module(
+        {"sample.pyx": C_TYPES_PYX},
+        options=MemberOptions(members=ALL, exclude_members=frozenset({"y"})),
+    )
+
+    assert _reasons(result)["Point.y"] == "excluded"
+    assert "Point.y" not in _shown(result)
+    assert "Point.x" in _shown(result)
+
+
+def test_undocumented_c_type_is_skipped_with_its_members(document_module) -> None:
+    result = document_module(
+        {"sample.pyx": "cdef struct Bare:\n    int a\n    int b\n"},
+        options=MemberOptions(members=ALL, undoc_members=False),
+    )
+
+    assert _reasons(result)["Bare"] == "undocumented"
+    assert _shown(result) == set()
+
+
+def test_listing_a_struct_selects_its_fields(document_module) -> None:
+    result = document_module(
+        {"sample.pyx": C_TYPES_PYX},
+        options=MemberOptions(members=("Point",)),
+    )
+
+    assert _shown(result) == {"Point", "Point.x", "Point.y"}
+
+
+def test_anonymous_enum_values_are_module_members(document_module) -> None:
+    result = document_module(
+        {
+            "sample.pyx": (
+                "#: v.\n"
+                "cdef int v\n"
+                "\n"
+                "cdef enum:\n"
+                "    A  #: A.\n"
+                "    B\n"
+                "\n"
+                "def f():\n"
+                '    """f."""\n'
+            )
+        },
+        options=MemberOptions(members=ALL, member_order="groupwise"),
+    )
+
+    assert _reasons(result)["B"] == "undocumented"
+    assert _reasons(result)["A"] is None
+    shown = [item.qualified_name.removeprefix("sample.") for item in result.declarations]
+    assert shown == ["f", "A", "v"]

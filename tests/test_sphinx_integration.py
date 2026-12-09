@@ -851,7 +851,8 @@ def test_automethod_relative_target_with_module_and_short_style(
         ),
         (
             ".. cython:automethod:: sample.Box.size",
-            "Cython 'sample.Box.size' is not a method (found: field).",
+            # Fields are labelled as autodoc labels them: attributes.
+            "Cython 'sample.Box.size' is not a method (found: attribute).",
         ),
         (
             ".. cython:autoclass:: sample.area",

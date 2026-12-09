@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -96,3 +97,15 @@ def cython_reference_types(page_html: str) -> set[str]:
             page_html,
         )
     )
+
+
+def read_inventory(path: Path) -> dict[str, str]:
+    """Map object names to `domain:role` from a Sphinx version 2 objects.inv."""
+    header_lines = 4
+    raw = path.read_bytes().split(b"\n", header_lines)
+    body = zlib.decompress(raw[header_lines]).decode("utf-8")
+    inventory: dict[str, str] = {}
+    for line in body.splitlines():
+        name, role, *_ = line.split(" ", 2)
+        inventory[name] = role
+    return inventory

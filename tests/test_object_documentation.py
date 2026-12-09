@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from cython_sphinx_plugin.cython_core import DECLARATION_KINDS
 from cython_sphinx_plugin.services import cython_documentation_service
 from cython_sphinx_plugin.services.cython_documentation_service import (
+    ALL,
+    MemberOptions,
     document_cython_object,
 )
 from cython_sphinx_plugin.services.source_resolver import resolve_search_paths
@@ -411,3 +414,152 @@ def test_live_example_geometry_module_objects(tmp_path: Path) -> None:
     assert _names(distance) == ["geometry.distance"]
     for result in (point, norm, distance):
         assert [issue for issue in result.issues if issue.severity == "error"] == []
+
+
+# --- New object kinds ----------------------------------------------------------
+
+KINDS = {
+    "mod.pyx": (
+        "cdef int counter\n"
+        "\n"
+        "cdef enum:\n"
+        "    A\n"
+        "\n"
+        "cdef enum Color:\n"
+        "    RED\n"
+        "    GREEN\n"
+        "\n"
+        "cdef struct S:\n"
+        "    double x\n"
+        "    double y\n"
+        "\n"
+        "ctypedef unsigned long Size\n"
+        "\n"
+        "cpdef int f(int value):\n"
+        "    return value\n"
+        "\n"
+        "cdef class Ext:\n"
+        "    cdef public double pub\n"
+        "\n"
+        "    @property\n"
+        "    def dp(self):\n"
+        "        return 1\n"
+        "\n"
+        "class Plain:\n"
+        "    @property\n"
+        "    def p(self):\n"
+        "        return 1\n"
+        "\n"
+        "class MyError(ValueError):\n"
+        "    def __init__(self, code):\n"
+        "        pass\n"
+        "\n"
+        "    def describe(self):\n"
+        "        pass\n"
+    )
+}
+
+
+@pytest.mark.parametrize(
+    ("target", "object_kind"),
+    [
+        ("mod.counter", "data"),
+        ("mod.A", "data"),
+        ("mod.Ext.pub", "attribute"),
+        ("mod.S.x", "attribute"),
+        ("mod.Color.RED", "attribute"),
+        ("mod.Ext.dp", "property"),
+        ("mod.Plain.p", "property"),
+        ("mod.MyError", "exception"),
+        ("mod.MyError", "class"),
+        ("mod.Size", "type"),
+    ],
+)
+def test_new_object_kinds_select_their_target(
+    document_object, target: str, object_kind: str
+) -> None:
+    result = document_object(KINDS, target, object_kind=object_kind)
+
+    assert _codes(result) == []
+    assert _names(result) == [target]
+    assert result.entries[0].is_target
+
+
+@pytest.mark.parametrize(
+    ("target", "object_kind", "found"),
+    [
+        ("mod.Color.RED", "data", "enumerator"),
+        ("mod.f", "data", "function"),
+        ("mod.Ext.dp", "attribute", "property"),
+        ("mod.Plain", "exception", "Python class"),
+        ("mod.Ext", "type", "extension type"),
+    ],
+)
+def test_new_object_kinds_report_a_mismatch(
+    document_object, target: str, object_kind: str, found: str
+) -> None:
+    result = document_object(KINDS, target, object_kind=object_kind)
+
+    assert _codes(result) == ["object-kind-mismatch"]
+    assert f"(found: {found})" in result.issues[0].message
+
+
+def test_exception_target_adds_its_members(document_object) -> None:
+    result = document_object(
+        KINDS,
+        "mod.MyError",
+        object_kind="exception",
+        options=MemberOptions(members=ALL, undoc_members=True, member_order="bysource"),
+    )
+
+    assert _names(result) == ["mod.MyError", "mod.MyError.describe"]
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("mod.S", ["mod.S", "mod.S.x", "mod.S.y"]),
+        ("mod.Color", ["mod.Color", "mod.Color.RED", "mod.Color.GREEN"]),
+        ("mod.Size", ["mod.Size"]),
+    ],
+)
+def test_type_target_always_adds_every_member(
+    document_object, target: str, expected: list[str]
+) -> None:
+    result = document_object(KINDS, target, object_kind="type")
+
+    assert _codes(result) == []
+    assert _names(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("target", "object_kind", "calls"),
+    [
+        ("pkg.mod.S.x", "attribute", ["pkg.mod"]),
+        ("pkg.mod.Ext.dp", "property", ["pkg.mod"]),
+        ("pkg.mod.counter", "data", ["pkg.mod"]),
+        ("pkg.mod.MyError", "exception", ["pkg.mod"]),
+        ("pkg.mod.S", "type", ["pkg.mod"]),
+    ],
+)
+def test_new_object_kinds_drop_their_name_components(
+    document_object, monkeypatch, target: str, object_kind: str, calls: list[str]
+) -> None:
+    resolved = _count_resolver_calls(monkeypatch)
+
+    result = document_object(
+        {"pkg/mod.pyx": KINDS["mod.pyx"]}, target, object_kind=object_kind
+    )
+
+    assert resolved == calls
+    assert result.module_name == "pkg.mod"
+    assert _names(result)[0] == target
+
+
+def test_counts_list_every_declaration_kind(document_object) -> None:
+    result = document_object(KINDS, "mod.S", object_kind="type")
+
+    assert [kind for kind, _ in result.emitted_counts] == list(DECLARATION_KINDS)
+    counts = dict(result.emitted_counts)
+    assert counts["struct"] == 1
+    assert counts["field"] == 2

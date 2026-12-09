@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -15,7 +14,13 @@ from sphinx.directives import ObjectDescription
 from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import AUTO_OBJECT_DIRECTIVES, AutoCython
 from cython_sphinx_plugin.sphinx.domains import CythonDomain, CythonObjectDescription
-from support import PROJECT_ROOT, SOURCE_ROOT, cython_reference_types, cython_signatures
+from support import (
+    PROJECT_ROOT,
+    SOURCE_ROOT,
+    cython_reference_types,
+    cython_signatures,
+    read_inventory,
+)
 
 DOCS_DIR = PROJECT_ROOT / "docs"
 REFERENCE_PAGE = DOCS_DIR / "reference.md"
@@ -93,18 +98,6 @@ def test_reference_page_lists_every_registered_name() -> None:
     assert not missing, f"{REFERENCE_PAGE.name} is missing registered names: {missing}"
 
 
-def _read_inventory(path: Path) -> dict[str, str]:
-    """Map object names to `domain:role` from a Sphinx version 2 objects.inv."""
-    header_lines = 4
-    raw = path.read_bytes().split(b"\n", header_lines)
-    body = zlib.decompress(raw[header_lines]).decode("utf-8")
-    inventory: dict[str, str] = {}
-    for line in body.splitlines():
-        name, role, *_ = line.split(" ", 2)
-        inventory[name] = role
-    return inventory
-
-
 def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     output = tmp_path / "html"
     environment = os.environ.copy()
@@ -134,7 +127,7 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     build_log = f"stdout:\n{result.stdout[-4000:]}\nstderr:\n{result.stderr[-4000:]}"
     assert result.returncode == 0, f"Project docs build failed.\n{build_log}"
 
-    inventory = _read_inventory(output / "objects.inv")
+    inventory = read_inventory(output / "objects.inv")
     cython_objects = {
         name: role for name, role in inventory.items() if role.startswith("cython:")
     }

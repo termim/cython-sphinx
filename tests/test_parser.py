@@ -472,7 +472,8 @@ def _bases_by_class(result) -> dict[str, tuple]:
     return {
         item.qualified_name: item.bases
         for item in result.declarations
-        if item.kind in ("extension_type", "python_class")
+        # Classes derived from an exception (``sample.Q``) are ``exception``s.
+        if item.kind in ("extension_type", "python_class", "exception")
     }
 
 

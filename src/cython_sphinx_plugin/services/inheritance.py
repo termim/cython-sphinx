@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 # The implicit root base; it has no members to inherit and never warns.
 OBJECT = "object"
-_CLASS_KINDS = frozenset({"extension_type", "python_class"})
+_CLASS_KINDS = frozenset({"extension_type", "python_class", "exception"})
+# C types document their fields or values as part of their definition.
+C_TYPE_KINDS = frozenset({"struct", "union", "enum"})
 
 
 @dataclass(frozen=True)
@@ -47,8 +49,18 @@ class DocstringSource:
 
 
 def is_class(declaration: Declaration) -> bool:
-    """Return whether ``declaration`` is an extension type or a Python class."""
+    """Return whether ``declaration`` is an extension type, Python class or exception."""
     return declaration.kind in _CLASS_KINDS
+
+
+def is_c_type(declaration: Declaration) -> bool:
+    """Return whether ``declaration`` is a struct, union, or enum."""
+    return declaration.kind in C_TYPE_KINDS
+
+
+def has_members(declaration: Declaration) -> bool:
+    """Return whether ``declaration`` can own members: a class or a C type."""
+    return is_class(declaration) or is_c_type(declaration)
 
 
 def short_name(qualified_name: str) -> str:

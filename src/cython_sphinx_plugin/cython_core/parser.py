@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import contextlib
 import io
 import logging
@@ -11,16 +12,23 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from Cython.Compiler import Main, Options, Pipeline
+from Cython.Compiler import Main, Nodes, Options, Pipeline
 from Cython.Compiler.Nodes import (
     CClassDefNode,
     CFuncDefNode,
     DefNode,
+    PropertyNode,
     PyClassDefNode,
+    SingleAssignmentNode,
 )
 from Cython.Compiler.Scanning import FileSourceDescriptor
 
+from cython_sphinx_plugin.cython_core.doc_comments import (
+    DocComments,
+    read_doc_comments,
+)
 from cython_sphinx_plugin.cython_core.model import (
+    DECLARATION_KINDS,
     ClassBase,
     Declaration,
     DiagnosticSeverity,
@@ -37,6 +45,13 @@ _DIAGNOSTIC_LOCATION = re.compile(
 )
 
 logger = logging.getLogger(__name__)
+
+# ``CPropertyNode`` (``@cython.cproperty``) is missing from older Cython releases.
+_PROPERTY_NODES: tuple[type, ...] = tuple(
+    node_type
+    for node_type in (PropertyNode, getattr(Nodes, "CPropertyNode", None))
+    if node_type is not None
+)
 
 
 def parse_module_sources(
@@ -276,11 +291,18 @@ def _parse_file(
         source_path,
         module_docstring_line if module_docstring else "none",
     )
+    comments = read_doc_comments(source_path)
     if hasattr(module_node, "scope"):
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
             _declarations_from_tree(module_node, source_path, module_name)
         )
+        declarations.extend(
+            _c_declarations_from_scope(module_node.scope, source_path, module_name)
+        )
+    declarations = [
+        _with_doc_comment(declaration, comments) for declaration in declarations
+    ]
     normalized_declarations = _deduplicate_declarations(declarations)
     parse_diagnostics = _parse_diagnostics(
         raw_diagnostics,
@@ -407,6 +429,274 @@ def _declarations_from_scope(
     return declarations
 
 
+def _c_declarations_from_scope(
+    scope: Any,
+    source_path: Path,
+    module_name: str,
+) -> list[Declaration]:
+    """Return module ``cdef`` variables, C types with their members, and ctypedefs."""
+    declarations: list[Declaration] = []
+    for entry in getattr(scope, "var_entries", ()):
+        if not getattr(entry, "is_cglobal", False):
+            continue
+        if _skipped_c_entry(entry, source_path):
+            continue
+        declarations.append(_variable_declaration(entry, source_path, module_name))
+
+    for entry in getattr(scope, "sue_entries", ()):
+        if _skipped_c_entry(entry, source_path):
+            continue
+        declarations.extend(_tagged_type_declarations(entry, source_path, module_name))
+
+    for entry in getattr(scope, "type_entries", ()):
+        if not getattr(entry.type, "is_typedef", False):
+            continue
+        if _skipped_c_entry(entry, source_path):
+            continue
+        declarations.append(_typedef_declaration(entry, source_path, module_name))
+    return declarations
+
+
+def _skipped_c_entry(entry: Any, source_path: Path) -> bool:
+    """Return whether a C-level entry is compiler-internal or from another file."""
+    name = getattr(entry, "name", None)
+    if name is not None and _is_internal_name(str(name)):
+        logger.debug("Skipping internal Cython entry %s", name)
+        return True
+    entry_path, line = _entry_location(entry)
+    if entry_path != source_path or line is None:
+        logger.debug(
+            "Skipping Cython entry %s declared in %s, not %s",
+            name,
+            entry_path,
+            source_path,
+        )
+        return True
+    return False
+
+
+def _is_internal_name(name: str) -> bool:
+    """Return whether ``name`` is a name Cython generates for its own helpers."""
+    return name.startswith(("__pyx_", "__Pyx"))
+
+
+def _variable_declaration(
+    entry: Any, source_path: Path, module_name: str
+) -> Declaration:
+    """Build the declaration of a module-level ``cdef`` variable."""
+    type_spelling = str(entry.type)
+    visibility = str(entry.visibility)
+    words = ["cdef"]
+    if visibility in {"public", "extern"}:
+        words.append(visibility)
+    if getattr(entry, "api", False):
+        words.append("api")
+    return _c_declaration(
+        entry,
+        source_path,
+        qualified_name=f"{module_name}.{entry.name}",
+        kind="variable",
+        signature=f"{' '.join(words)} {type_spelling} {entry.name}",
+        type_spelling=type_spelling,
+    )
+
+
+def _tagged_type_declarations(
+    entry: Any, source_path: Path, module_name: str
+) -> list[Declaration]:
+    """Build a struct, union, or enum declaration followed by its members."""
+    entry_type = entry.type
+    if entry.name is None:
+        logger.debug("Anonymous Cython enum in %s: documenting its values", source_path)
+        return _enum_values(
+            entry, source_path, module_name=module_name, member_parent=None
+        )
+    if getattr(entry_type, "is_struct_or_union", False) and not getattr(
+        entry_type, "is_typedef", False
+    ):
+        return _struct_declarations(entry, source_path, module_name)
+    if getattr(entry_type, "is_cpp_enum", False):
+        logger.debug("Skipping C++ scoped enum %s", entry.name)
+        return []
+    if getattr(entry_type, "is_enum", False):
+        return _enum_declarations(entry, source_path, module_name)
+    logger.debug("Skipping Cython tagged type %s of type %s", entry.name, entry_type)
+    return []
+
+
+def _struct_declarations(
+    entry: Any, source_path: Path, module_name: str
+) -> list[Declaration]:
+    """Build a struct or union declaration and one ``field`` per member."""
+    entry_type = entry.type
+    kind = str(entry_type.kind)
+    keyword = "ctypedef" if getattr(entry_type, "typedef_flag", False) else "cdef"
+    packed = " packed" if getattr(entry_type, "packed", False) else ""
+    qualified_name = f"{module_name}.{entry.name}"
+    declarations = [
+        _c_declaration(
+            entry,
+            source_path,
+            qualified_name=qualified_name,
+            kind=kind,
+            signature=f"{keyword}{packed} {kind} {entry.name}",
+            type_spelling=str(entry_type),
+        )
+    ]
+    type_scope = getattr(entry_type, "scope", None)
+    if type_scope is None:
+        logger.debug("Cython %s %s is only forward-declared", kind, entry.name)
+        return declarations
+    visibility = str(entry.visibility)
+    for member in type_scope.var_entries:
+        if _skipped_c_entry(member, source_path):
+            continue
+        type_spelling = str(member.type)
+        declarations.append(
+            _c_declaration(
+                member,
+                source_path,
+                qualified_name=f"{qualified_name}.{member.name}",
+                kind="field",
+                signature=f"{type_spelling} {member.name}",
+                type_spelling=type_spelling,
+                visibility=visibility,
+                member_parent=qualified_name,
+            )
+        )
+    return declarations
+
+
+def _enum_declarations(
+    entry: Any, source_path: Path, module_name: str
+) -> list[Declaration]:
+    """Build an enum declaration followed by its values."""
+    entry_type = entry.type
+    if getattr(entry, "create_wrapper", False):
+        keyword = "cpdef"
+    elif getattr(entry_type, "typedef_flag", False):
+        keyword = "ctypedef"
+    else:
+        keyword = "cdef"
+    qualified_name = f"{module_name}.{entry.name}"
+    enum = _c_declaration(
+        entry,
+        source_path,
+        qualified_name=qualified_name,
+        kind="enum",
+        signature=f"{keyword} enum {entry.name}",
+        type_spelling=str(entry_type),
+        docstring=_text(getattr(entry_type, "doc", None)),
+    )
+    return [
+        enum,
+        *_enum_values(
+            entry, source_path, module_name=module_name, member_parent=qualified_name
+        ),
+    ]
+
+
+def _enum_values(
+    entry: Any,
+    source_path: Path,
+    *,
+    module_name: str,
+    member_parent: str | None,
+) -> list[Declaration]:
+    """Build one ``enumerator`` per value of an enum entry."""
+    values: list[Declaration] = []
+    visibility = str(entry.visibility)
+    for value in getattr(entry, "enum_values", ()):
+        if _skipped_c_entry(value, source_path):
+            continue
+        name = str(value.name)
+        number = getattr(value, "enum_int_value", None)
+        values.append(
+            _c_declaration(
+                value,
+                source_path,
+                qualified_name=f"{member_parent or module_name}.{name}",
+                kind="enumerator",
+                signature=f"{name} = {number}" if number is not None else name,
+                type_spelling=None,
+                visibility=visibility,
+                member_parent=member_parent,
+                signature_key=(),
+            )
+        )
+    return values
+
+
+def _typedef_declaration(
+    entry: Any, source_path: Path, module_name: str
+) -> Declaration:
+    """Build the declaration of a ``ctypedef`` alias."""
+    type_spelling = str(entry.type.typedef_base_type)
+    return _c_declaration(
+        entry,
+        source_path,
+        qualified_name=f"{module_name}.{entry.name}",
+        kind="ctypedef",
+        signature=f"ctypedef {type_spelling} {entry.name}",
+        type_spelling=type_spelling,
+    )
+
+
+def _c_declaration(
+    entry: Any,
+    source_path: Path,
+    *,
+    qualified_name: str,
+    kind: str,
+    signature: str,
+    type_spelling: str | None,
+    docstring: str | None = None,
+    visibility: str | None = None,
+    member_parent: str | None = None,
+    signature_key: tuple[str, ...] | None = None,
+) -> Declaration:
+    """Build one C-level declaration located at ``entry``'s position."""
+    _, line = _entry_location(entry)
+    logger.debug(
+        "Extracted Cython %s %s from %s:%d", kind, qualified_name, source_path, line
+    )
+    if signature_key is None:
+        signature_key = (type_spelling,) if type_spelling is not None else ()
+    return Declaration(
+        qualified_name=qualified_name,
+        kind=kind,
+        signature=signature,
+        type_spelling=type_spelling,
+        docstring=docstring,
+        visibility=visibility if visibility is not None else str(entry.visibility),
+        source_path=source_path,
+        line=line,
+        member_parent=member_parent,
+        signature_key=signature_key,
+    )
+
+
+_DOC_COMMENT_KINDS = frozenset(
+    {"variable", "struct", "union", "enum", "enumerator", "ctypedef", "field"}
+)
+
+
+def _with_doc_comment(declaration: Declaration, comments: DocComments) -> Declaration:
+    """Use a ``#:`` doc comment as the docstring of an undocumented C declaration."""
+    if declaration.docstring is not None or declaration.kind not in _DOC_COMMENT_KINDS:
+        return declaration
+    comment = comments.for_line(declaration.line)
+    if comment is None:
+        return declaration
+    logger.debug(
+        "Doc comment for %s from %s:%d",
+        declaration.qualified_name,
+        declaration.source_path,
+        comment.line,
+    )
+    return replace(declaration, docstring=comment.text, docstring_line=comment.line)
+
+
 def _declarations_from_tree(
     module_node: Any,
     source_path: Path,
@@ -416,6 +706,8 @@ def _declarations_from_tree(
     # Cython qualifies a class nested in a Python class by module only; Python's
     # __qualname__ (and so the documented name) also includes the enclosing class.
     python_classes: set[str] = set()
+    exceptions: set[str] = set()
+    property_roles = _python_property_roles(module_node)
 
     def nested_name(name: str, member_parent: str | None) -> str | None:
         if member_parent not in python_classes:
@@ -423,6 +715,38 @@ def _declarations_from_tree(
         qualified_name = f"{member_parent}.{name}"
         logger.debug("Qualifying nested Python member %s as %s", name, qualified_name)
         return qualified_name
+
+    def python_def(node: Any, member_parent: str | None) -> Declaration | None:
+        """Return a Python ``def`` as a function or property; None for others."""
+        entry = getattr(node, "entry", None)
+        position_path, line = _node_location(node)
+        if entry is None or position_path != source_path or line is None:
+            return None
+        if getattr(node, "type", None) is not None:
+            return None
+        qualified_name = nested_name(str(node.name), member_parent) or str(
+            entry.qualified_name
+        )
+        role = None
+        if member_parent in python_classes:
+            role = property_roles.get((line, node.pos[2], str(node.name)))
+        if role is not None:
+            return _python_property(
+                node, role, qualified_name, source_path, line, member_parent
+            )
+        logger.debug("Extracted Python def %s from %s:%d", qualified_name, source_path, line)
+        return Declaration(
+            qualified_name=qualified_name,
+            kind="function",
+            signature=_python_function_signature(node),
+            type_spelling=None,
+            docstring=_text(getattr(node, "doc", None)),
+            visibility=str(getattr(node, "visibility", "public")),
+            source_path=source_path,
+            line=line,
+            member_parent=member_parent,
+            signature_key=("python",),
+        )
 
     def visit(node: Any, member_parent: str | None = None) -> None:
         current_parent = member_parent
@@ -436,10 +760,17 @@ def _declarations_from_tree(
                     else f"{module_name}.{node.name}"
                 )
                 python_classes.add(qualified_name)
+                kind = (
+                    "exception"
+                    if _is_exception_class(node, exceptions, qualified_name)
+                    else "python_class"
+                )
+                if kind == "exception":
+                    exceptions.add(qualified_name)
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
-                        kind="python_class",
+                        kind=kind,
                         signature=f"class {node.name}",
                         type_spelling=None,
                         docstring=_text(getattr(node, "doc", None)),
@@ -476,35 +807,15 @@ def _declarations_from_tree(
                     )
                 )
                 current_parent = qualified_name
+        elif isinstance(node, _PROPERTY_NODES):
+            declaration = _extension_property(node, source_path, member_parent)
+            if declaration is not None:
+                declarations.append(declaration)
+            return
         elif isinstance(node, DefNode):
-            entry = getattr(node, "entry", None)
-            position_path, line = _node_location(node)
-            if entry is not None and position_path == source_path and line is not None:
-                function_type = getattr(node, "type", None)
-                if function_type is None:
-                    qualified_name = nested_name(
-                        str(node.name), member_parent
-                    ) or str(entry.qualified_name)
-                    declarations.append(
-                        Declaration(
-                            qualified_name=qualified_name,
-                            kind="function",
-                            signature=_python_function_signature(node),
-                            type_spelling=None,
-                            docstring=_text(getattr(node, "doc", None)),
-                            visibility=str(getattr(node, "visibility", "public")),
-                            source_path=source_path,
-                            line=line,
-                            member_parent=member_parent,
-                            signature_key=("python",),
-                        )
-                    )
-                    logger.debug(
-                        "Extracted Python def %s from %s:%d",
-                        qualified_name,
-                        source_path,
-                        line,
-                    )
+            declaration = python_def(node, member_parent)
+            if declaration is not None:
+                declarations.append(declaration)
             return
         elif isinstance(node, CFuncDefNode):
             entry = getattr(node, "entry", None)
@@ -523,17 +834,191 @@ def _declarations_from_tree(
                     )
                 )
 
-        for attribute in getattr(node, "child_attrs", ()):
-            child = getattr(node, attribute, None)
-            if isinstance(child, (list, tuple)):
-                for item in child:
-                    if item is not None:
-                        visit(item, current_parent)
-            elif child is not None:
-                visit(child, current_parent)
+        for child in _child_nodes(node):
+            visit(child, current_parent)
 
     visit(module_node)
     return declarations
+
+
+def _python_property_roles(module_node: Any) -> dict[tuple[int, int, str], str]:
+    """Map Python-class property accessors to ``getter``, ``setter`` or ``deleter``.
+
+    Cython turns a decorated Python method into a ``name = decorator(name)``
+    assignment at the position of the ``def``; the key is that position and name.
+    """
+    roles: dict[tuple[int, int, str], str] = {}
+    stack = [module_node]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, SingleAssignmentNode):
+            role = _property_role(node)
+            if role is not None:
+                roles[(node.pos[1], node.pos[2], str(node.lhs.name))] = role
+        stack.extend(_child_nodes(node))
+    logger.debug("Python property accessors: %s", roles)
+    return roles
+
+
+def _child_nodes(node: Any) -> list[Any]:
+    """Return the direct child nodes of a parse-tree node."""
+    children: list[Any] = []
+    for attribute in getattr(node, "child_attrs", ()):
+        child = getattr(node, attribute, None)
+        if isinstance(child, (list, tuple)):
+            children.extend(item for item in child if item is not None)
+        elif child is not None:
+            children.append(child)
+    return children
+
+
+_PROPERTY_DECORATORS = frozenset(
+    {"property", "cached_property", "functools.cached_property"}
+)
+_ACCESSOR_ROLES = frozenset({"getter", "setter", "deleter"})
+
+
+def _property_role(node: Any) -> str | None:
+    """Return the accessor role of a ``name = decorator(name)`` assignment."""
+    target = getattr(node, "lhs", None)
+    if type(target).__name__ != "NameNode":
+        return None
+    function = getattr(getattr(node, "rhs", None), "function", None)
+    spelling = _dotted_spelling(function)
+    if spelling in _PROPERTY_DECORATORS:
+        return "getter"
+    if type(function).__name__ != "AttributeNode":
+        return None
+    owner = getattr(function, "obj", None)
+    attribute = str(getattr(function, "attribute", ""))
+    if attribute not in _ACCESSOR_ROLES or type(owner).__name__ != "NameNode":
+        return None
+    if str(owner.name) != str(target.name):
+        return None
+    return attribute
+
+
+def _python_property(
+    node: Any,
+    role: str,
+    qualified_name: str,
+    source_path: Path,
+    line: int,
+    member_parent: str | None,
+) -> Declaration | None:
+    """Return the property declared by a getter; accessors add nothing."""
+    if role != "getter":
+        logger.debug(
+            "Accessor %s of property %s is part of the property", role, qualified_name
+        )
+        return None
+    logger.debug("Extracted property %s from %s:%d", qualified_name, source_path, line)
+    return Declaration(
+        qualified_name=qualified_name,
+        kind="property",
+        signature=_property_signature(
+            str(node.name), getattr(node, "return_type_annotation", None)
+        ),
+        type_spelling=None,
+        docstring=_text(getattr(node, "doc", None)),
+        visibility=str(getattr(node, "visibility", "public")),
+        source_path=source_path,
+        line=line,
+        member_parent=member_parent,
+        signature_key=("python",),
+    )
+
+
+def _extension_property(
+    node: Any, source_path: Path, member_parent: str | None
+) -> Declaration | None:
+    """Return the property declared by a ``PropertyNode`` of an extension type.
+
+    The synthetic property of a ``cdef public``/``readonly`` attribute is skipped:
+    the attribute is documented as a field.
+    """
+    entry = getattr(node, "entry", None)
+    if getattr(entry, "is_variable", False):
+        logger.debug("Skipping synthetic property of attribute %s", node.name)
+        return None
+    position_path, line = _node_location(node)
+    if member_parent is None or position_path != source_path or line is None:
+        return None
+    getter = next(
+        (
+            statement
+            for statement in getattr(getattr(node, "body", None), "stats", ())
+            if isinstance(statement, DefNode) and str(statement.name) == "__get__"
+        ),
+        None,
+    )
+    qualified_name = f"{member_parent}.{node.name}"
+    logger.debug("Extracted property %s from %s:%d", qualified_name, source_path, line)
+    return Declaration(
+        qualified_name=qualified_name,
+        kind="property",
+        signature=_property_signature(
+            str(node.name), getattr(getter, "return_type_annotation", None)
+        ),
+        type_spelling=None,
+        docstring=_text(getattr(node, "doc", None))
+        or _text(getattr(getter, "doc", None)),
+        visibility="public",
+        source_path=source_path,
+        line=line,
+        member_parent=member_parent,
+        signature_key=("python",),
+    )
+
+
+def _property_signature(name: str, annotation: Any) -> str:
+    """Spell ``property <name>``, with the getter's return annotation if any."""
+    spelling = _python_expression_spelling(annotation)
+    return f"property {name}: {spelling}" if spelling else f"property {name}"
+
+
+def _is_exception_class(node: Any, exceptions: set[str], qualified_name: str) -> bool:
+    """Return whether a Python class derives from a builtin or known exception."""
+    tuple_node = getattr(node, "orig_bases", None) or getattr(node, "bases", None)
+    for expression in getattr(tuple_node, "args", None) or ():
+        if _is_exception_base(expression, exceptions):
+            logger.debug(
+                "Class %s is an exception (base %s)",
+                qualified_name,
+                _dotted_spelling(expression),
+            )
+            return True
+    return False
+
+
+def _is_exception_base(expression: Any, exceptions: set[str]) -> bool:
+    """Return whether one base expression names an exception class."""
+    spelling = _dotted_spelling(expression)
+    if spelling is not None:
+        name = spelling.removeprefix("builtins.")
+        builtin = getattr(builtins, name, None) if "." not in name else None
+        if isinstance(builtin, type) and issubclass(builtin, BaseException):
+            return True
+    entry = getattr(expression, "entry", None)
+    if str(getattr(entry, "qualified_name", "")) in exceptions:
+        return True
+    # A name bound to an extension type keeps the type on ``type_entry``; its
+    # ``entry`` is the module variable holding the type object.
+    for candidate in (getattr(expression, "type_entry", None), entry):
+        if _extends_exception_type(getattr(candidate, "type", None)):
+            return True
+    return False
+
+
+def _extends_exception_type(base_type: Any) -> bool:
+    """Return whether an extension type derives from a builtin exception type."""
+    if not getattr(base_type, "is_extension_type", False):
+        return False
+    while base_type is not None:
+        if getattr(base_type, "is_exception_type", False):
+            return True
+        base_type = getattr(base_type, "base_type", None)
+    return False
 
 
 def _function_declaration(
@@ -899,11 +1384,13 @@ def _merge_implementation_declarations(
     # only in the .pyx and are kept after the .pxd API in source order.
     api_names = {declaration.qualified_name for declaration in api_declarations}
     for declaration in implementation_declarations:
-        if declaration.qualified_name in api_names or not _is_python_level(declaration):
+        if declaration.qualified_name in api_names:
+            continue
+        if not _kept_from_implementation(declaration):
             continue
         merged.append(declaration)
         logger.debug(
-            "[FIX] Kept .pyx-only Python declaration %s (%s) from %s:%d",
+            "Kept .pyx-only declaration %s (%s) from %s:%d",
             declaration.qualified_name,
             declaration.kind,
             implementation_path,
@@ -912,9 +1399,13 @@ def _merge_implementation_declarations(
     return merged, diagnostics
 
 
-def _is_python_level(declaration: Declaration) -> bool:
-    """Return whether a declaration is a Python `def` function/method or class."""
-    return declaration.kind == "python_class" or (
+def _kept_from_implementation(declaration: Declaration) -> bool:
+    """Return whether a .pyx-only declaration is kept when a .pxd exists.
+
+    A .pxd cannot declare Python `def` functions and classes, so those are kept;
+    .pyx-only C-level declarations are private to the implementation.
+    """
+    return declaration.kind in {"python_class", "exception", "property"} or (
         declaration.kind == "function" and declaration.signature_key == ("python",)
     )
 
@@ -1009,10 +1500,7 @@ def _context_source_files(context: Any, primary_source: Path) -> tuple[Path, ...
 def _count_declarations(
     declarations: list[Declaration] | tuple[Declaration, ...],
 ) -> tuple[tuple[str, int], ...]:
-    counts = {
-        kind: 0
-        for kind in ("function", "python_class", "extension_type", "field")
-    }
+    counts = {kind: 0 for kind in DECLARATION_KINDS}
     for declaration in declarations:
         counts[declaration.kind] += 1
     return tuple(sorted(counts.items()))

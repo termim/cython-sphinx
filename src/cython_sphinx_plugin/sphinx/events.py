@@ -18,6 +18,7 @@ from cython_sphinx_plugin.cython_core.model import Declaration
 from cython_sphinx_plugin.services.cython_documentation_service import (
     DocumentationEntry,
 )
+from cython_sphinx_plugin.services.inheritance import is_c_type, is_class
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,17 @@ CYTHON_EVENTS: Final = (SKIP_MEMBER, PROCESS_DOCSTRING, PROCESS_SIGNATURE, PROCE
 _AUTODOC_SKIP_MEMBER: Final = "autodoc-skip-member"
 _AUTODOC_PROCESS_DOCSTRING: Final = "autodoc-process-docstring"
 
-EventWhat = Literal["module", "class", "function", "method", "attribute"]
+EventWhat = Literal[
+    "module",
+    "class",
+    "exception",
+    "function",
+    "method",
+    "attribute",
+    "property",
+    "data",
+    "type",
+]
 
 # Attribute names of autodoc's options object that handlers may read.
 _OPTION_ATTRIBUTES: Final = frozenset(
@@ -93,11 +104,27 @@ def register_events(app: Sphinx) -> None:
 
 def event_what(declaration: Declaration) -> EventWhat:
     """Return autodoc's object type name for ``declaration``."""
-    if declaration.kind in ("python_class", "extension_type"):
+    kind = declaration.kind
+    has_parent = declaration.member_parent is not None
+    if kind == "exception":
+        return "exception"
+    if is_class(declaration) or is_c_type(declaration):
         return "class"
-    if declaration.kind == "field":
-        return "attribute"
-    return "function" if declaration.member_parent is None else "method"
+    if kind == "enumerator":
+        # A value of a named enum is an attribute of it; an anonymous one is data.
+        return "attribute" if has_parent else "data"
+    if kind in _KIND_WHAT:
+        return _KIND_WHAT[kind]
+    return "method" if has_parent else "function"
+
+
+# autodoc's object type names for the other declaration kinds.
+_KIND_WHAT: Final[dict[str, EventWhat]] = {
+    "field": "attribute",
+    "property": "property",
+    "variable": "data",
+    "ctypedef": "type",
+}
 
 
 def decide_skip(app: Sphinx, entry: DocumentationEntry, options: CythonEventOptions) -> bool:

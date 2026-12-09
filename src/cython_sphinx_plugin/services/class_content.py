@@ -24,11 +24,13 @@ logger = logging.getLogger(__name__)
 # ``cdef class``; extension types commonly take their arguments in ``__cinit__``.
 _CONSTRUCTORS: dict[str, tuple[str, ...]] = {
     "python_class": ("__new__", "__init__"),
+    "exception": ("__new__", "__init__"),
     "extension_type": ("__init__", "__cinit__"),
 }
 # Docstring sources for ``class-doc-from: init`` (Reconciliation item 8).
 _INIT_DOCSTRINGS: dict[str, tuple[str, ...]] = {
     "python_class": ("__init__", "__new__"),
+    "exception": ("__init__", "__new__"),
     "extension_type": ("__init__", "__new__", "__cinit__"),
 }
 # Added to ``special-members`` by ``autodoc_class_signature = "separated"``.

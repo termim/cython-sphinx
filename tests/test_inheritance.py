@@ -569,3 +569,26 @@ def test_private_class_inheriting_meta_public_stays_within_selection_budget(
     assert not _entry(result, "sample._Hidden").default_skip
     # The scope is selected again once the private class has its docstring.
     assert 1 <= len(calls) <= 3
+
+
+def test_exception_inherits_members_from_a_same_module_exception(document_module) -> None:
+    source = (
+        "class Base(Exception):\n"
+        '    """Base."""\n'
+        "    def m(self):\n"
+        '        """Base m."""\n'
+        "\n"
+        "class Sub(Base):\n"
+        '    """Sub."""\n'
+    )
+
+    result = document_module(
+        {"sample.pyx": source}, options=_options(show_inheritance=True)
+    )
+
+    assert _members(result, "sample.Sub") == ["sample.Sub.m"]
+    assert _entry(result, "sample.Sub.m").inherited_from == "sample.Base"
+    bases = dict(result.class_bases)["sample.Sub"]
+    assert [(base.name, base.declaration is not None) for base in bases] == [
+        ("sample.Base", True)
+    ]

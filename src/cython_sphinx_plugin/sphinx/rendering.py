@@ -22,6 +22,7 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
 from cython_sphinx_plugin.services.inheritance import (
     DocstringSource,
     ResolvedBase,
+    is_class,
     short_name,
 )
 from cython_sphinx_plugin.sphinx.events import (
@@ -39,7 +40,22 @@ KIND_DIRECTIVES = {
     "python_class": "class",
     "extension_type": "type",
     "field": "field",
+    "property": "property",
+    "variable": "data",
+    "struct": "struct",
+    "union": "union",
+    "enum": "enum",
+    "enumerator": "enumerator",
+    "ctypedef": "ctypedef",
+    "exception": "exception",
 }
+# autodoc's attributes and properties: a docstring signature line is removed, and
+# only its return annotation is kept (Sphinx 9.3 ``_dynamic/_signatures.py``).
+_ATTRIBUTE_KINDS = frozenset({"field", "property", "enumerator"})
+# autodoc's ``data`` and ``type``: docstrings are never scanned for a signature.
+_UNSCANNED_KINDS = frozenset({"variable", "ctypedef", "struct", "union", "enum"})
+# The separator after the name in a signature: ``property x: int``, ``RED = 1``.
+_NAME_SEPARATORS = {"property": ":", "enumerator": " = "}
 
 
 @dataclass(frozen=True)
@@ -130,32 +146,52 @@ class DeclarationRenderer:
         lines, locations = self._docstring_parts(entry)
         signatures = [own_signature]
         signature_source = "declaration"
-        is_class = _is_class_kind(declaration)
+        class_kind = is_class(declaration)
         mixed = self._rendering.class_signature == "mixed"
         # autodoc reads class signatures from the docstring only in ``mixed`` mode.
-        if self._rendering.docstring_signature and (not is_class or mixed):
-            found = _split_signature_lines(
-                lines, self._signature_names(declaration), is_class=is_class
+        scan = (
+            self._rendering.docstring_signature
+            and declaration.kind not in _UNSCANNED_KINDS
+            and (not class_kind or mixed)
+        )
+        found = (
+            _split_signature_lines(
+                lines, self._signature_names(declaration), is_class=class_kind
             )
-            if found:
-                skipped = len(found)
-                while skipped < len(lines) and not lines[skipped].strip():
-                    skipped += 1
-                lines, locations = lines[skipped:], locations[skipped:]
-                prefix = own_signature if is_class else _signature_prefix(own_signature)
+            if scan
+            else ()
+        )
+        if found:
+            skipped = len(found)
+            while skipped < len(lines) and not lines[skipped].strip():
+                skipped += 1
+            lines, locations = lines[skipped:], locations[skipped:]
+            if declaration.kind in _ATTRIBUTE_KINDS:
+                signatures = [_attribute_signature(declaration, own_signature, found[0])]
+                signature_source = "declaration, docstring signature stripped"
+                logger.debug(
+                    "Docstring signature of %s stripped (kept: %s)",
+                    declaration.qualified_name,
+                    signatures[0],
+                )
+            else:
+                prefix = own_signature if class_kind else _signature_prefix(own_signature)
                 signatures = [f"{prefix}{signature}" for signature in found]
                 signature_source = "docstring"
-        if signature_source == "declaration" and is_class and mixed:
+        if signature_source == "declaration" and class_kind and mixed:
             members = self._rendering.class_members.get(declaration.qualified_name, ())
             parameters = constructor_parameters(declaration, members)
             if parameters is not None:
                 signatures = [f"{own_signature}({parameters})"]
                 signature_source = "constructor"
+        what = event_what(declaration)
         logger.debug(
-            "Signature source of %s: %s", declaration.qualified_name, signature_source
+            "Signature source of %s: %s; event what: %s",
+            declaration.qualified_name,
+            signature_source,
+            what,
         )
 
-        what = event_what(declaration)
         name = declaration.qualified_name
         app, options = self._rendering.app, self._rendering.event_options
         signatures = [
@@ -180,7 +216,7 @@ class DeclarationRenderer:
         """Names a docstring signature line may use: a class also accepts
         ``__init__`` and its bases, as autodoc does."""
         name = short_name(declaration.qualified_name)
-        if not _is_class_kind(declaration):
+        if not is_class(declaration):
             return (name,)
         bases = self._rendering.class_mro.get(declaration.qualified_name, ())
         return (name, "__init__", *bases)
@@ -205,9 +241,9 @@ class DeclarationRenderer:
         declaration = entry.declaration
         own_location = (
             str(entry.docstring_path or declaration.source_path),
-            entry.docstring_line or declaration.line,
+            entry.docstring_line or _docstring_offset(declaration),
         )
-        if not _is_class_kind(declaration):
+        if not is_class(declaration):
             parts = [(declaration.docstring, own_location)]
         else:
             members = self._rendering.class_members.get(declaration.qualified_name, ())
@@ -236,7 +272,9 @@ class DeclarationRenderer:
     def _header(self, declaration: Declaration, prepared: _Prepared, indent: str) -> None:
         """Append the domain directive, its signature lines, and its options."""
         source = str(declaration.source_path)
-        directive = f"{indent}.. cython:{KIND_DIRECTIVES[declaration.kind]}:: "
+        directive_name = KIND_DIRECTIVES[declaration.kind]
+        logger.debug("Rendering %s as cython:%s", declaration.qualified_name, directive_name)
+        directive = f"{indent}.. cython:{directive_name}:: "
         first, *others = prepared.signatures
         self._generated.append(f"{directive}{first}", source, declaration.line - 1)
         for signature in others:
@@ -264,7 +302,7 @@ class DeclarationRenderer:
         """Append the Bases line, the docstring, and, for the target, the content."""
         declaration = entry.declaration
         body = f"{indent}   "
-        if _is_class_kind(declaration) and self._rendering.show_inheritance:
+        if is_class(declaration) and self._rendering.show_inheritance:
             self._bases_line(declaration, body)
         if prepared.lines:
             self._generated.append("", *prepared.locations[0])
@@ -345,13 +383,34 @@ def _split_signature_lines(
     return found
 
 
-def _is_class_kind(declaration: Declaration) -> bool:
-    return declaration.kind in ("extension_type", "python_class")
+def _attribute_signature(
+    declaration: Declaration, own_signature: str, found: str
+) -> str:
+    """Keep an attribute's own signature; an unannotated property takes ``-> ret``.
+
+    autodoc keeps only the return annotation of an attribute or property docstring
+    signature. Fields and enum values keep their declared C type.
+    """
+    if declaration.kind != "property" or ":" in own_signature:
+        return own_signature
+    _, arrow, annotation = found.partition(" -> ")
+    return f"{own_signature}: {annotation.strip()}" if arrow else own_signature
 
 
 def _location(declaration: Declaration) -> tuple[str, int]:
     """The location of a declaration's first docstring line, as a StringList offset."""
-    return str(declaration.source_path), declaration.line
+    return str(declaration.source_path), _docstring_offset(declaration)
+
+
+def _docstring_offset(declaration: Declaration) -> int:
+    """The 0-based StringList offset of a declaration's first docstring line.
+
+    ``Declaration.line`` serves as the offset of the line after the declaration,
+    where a docstring starts; a ``#:`` doc comment starts at ``docstring_line``.
+    """
+    if declaration.docstring_line:
+        return declaration.docstring_line - 1
+    return declaration.line
 
 
 # Keywords kept in front of a signature read from a docstring.
@@ -396,7 +455,14 @@ def _qualified_signature(declaration: Declaration) -> str:
         prefix = head[: -len(name)]
         return f"{prefix}{declaration.qualified_name}({arguments}"
 
-    parts = signature.rsplit(maxsplit=1)
-    if len(parts) == 1:
-        return declaration.qualified_name
-    return f"{parts[0]} {declaration.qualified_name}"
+    separator = _NAME_SEPARATORS.get(declaration.kind)
+    head, found, tail = signature.partition(separator) if separator else (signature, "", "")
+    if not head.split():
+        raise ValueError(f"{declaration.kind} signature has no name.")
+    parts = head.rsplit(maxsplit=1)
+    qualified = (
+        declaration.qualified_name
+        if len(parts) == 1
+        else f"{parts[0]} {declaration.qualified_name}"
+    )
+    return f"{qualified}{found}{tail}"
