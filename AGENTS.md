@@ -23,10 +23,10 @@ compiling the documented modules. See `.ai-factory/DESCRIPTION.md` for details.
 src/
 └── cython_sphinx_plugin/
     ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
-    ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), frozen records (model.py); no Sphinx imports
-    ├── services/      # Source resolution, member selection, inheritance, class content, default options; no Sphinx imports
-    └── sphinx/        # setup(), config values, events, autocython directives, rendering, cython domain
-tests/                 # Parser, doc comments, declaration kinds, resolver, member filtering, inheritance, class content, option defaults, events, directive options, class structure, module and kind directives, Sphinx integration, package-build, publish-workflow tests
+    ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), signature text (signatures.py), frozen records (model.py); no Sphinx imports
+    ├── services/      # Source resolution, member selection (__all__, imported members), inheritance, class content, type hints, default options; no Sphinx imports
+    └── sphinx/        # setup(), config values, events, autocython directives, rendering, type hint fields, cython domain
+tests/                 # Parser, signatures, module names, doc comments, declaration kinds, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events, directive and module options, class structure, module and kind directives, Sphinx integration, package-build, publish-workflow tests
 docs/                  # MyST user guides, example.rst + example/ live autocython sample (docs/_build/ is generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
