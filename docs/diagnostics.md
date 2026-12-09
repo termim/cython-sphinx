@@ -19,7 +19,7 @@ include the relevant file and line when Cython provides them.
 | Source read or fatal parser failure                                                                                          | Error; the source and diagnostic are reported                                  |
 | Cython compiler note                                                                                                         | Informational message with the source location                                 |
 | `:members:` name that matches no eligible declaration                                                                        | Warning at the directive                                                       |
-| With `:inherited-members:`, a base that is not a Cython class on the source paths                                            | One warning per rendered class at the directive; its members are not inherited |
+| With `:inherited-members:`, a base that is neither a Cython class on the source paths nor a builtin type                     | One warning per rendered class at the directive; its members are not inherited |
 | `:members:` given, but no member or module docstring is rendered                                                             | Warning at the directive                                                       |
 | Malformed declaration signature                                                                                              | Warning; no target is registered for that declaration                          |
 | Duplicate Cython target                                                                                                      | Warning identifying the duplicate target                                       |

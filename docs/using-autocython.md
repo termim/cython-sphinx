@@ -82,7 +82,8 @@ decisions.
 ## Member Order
 
 Members are sorted at each level: the module's members, and inside each class, that
-class's members.
+class's members. The fields of a struct or union and the values of an enum are part of
+their type's definition and always keep their source order.
 
 | `:member-order:` | Order                                                |
 | ---------------- | ---------------------------------------------------- |
@@ -129,7 +130,8 @@ filter them, but `:exclude-members:` and `cython-skip-member` handlers do. Each 
 value shows its type or value (`double Sample.value`, `Unit.METRE = 1`).
 
 The values of an anonymous `cdef enum:` have no enclosing type, so they are module
-members (`cython:enumerator` targets named `module.VALUE`). C++ `cpdef enum class`
+members (`cython:enumerator` targets named `module.VALUE`, which `cython:data` also links
+to). C++ `cpdef enum class`
 declarations are not supported and are skipped.
 
 ## Properties and Exceptions
@@ -137,18 +139,23 @@ declarations are not supported and are skipped.
 Properties render as `cython:property` with the getter's docstring and return
 annotation. The parser detects:
 
-- `@property` getters, with their `.setter` and `.deleter` accessors (one property);
+- `@property` getters, with their `.getter`, `.setter` and `.deleter` accessors (one
+  property);
+- an accessor under a new name, such as `@a.setter` on `def b`, which defines a second
+  property `b`;
 - the legacy `property name:` block of a `cdef class`;
-- `functools.cached_property`.
+- `functools.cached_property`, also when imported under another name.
 
 An assignment such as `x = property(f)` is not detected. `cdef public` and `cdef
 readonly` attributes stay fields.
 
-A Python class that derives from an exception renders as `cython:exception`. The bases
-recognized are builtin exceptions, exception classes of the same module, and cimported
-`cdef class` types that derive from an exception. A base imported from another Python
-module is not resolved, so its subclasses stay classes. A `cdef class` that derives from
-an exception stays an extension type.
+A class that derives from an exception renders as `cython:exception`, as autodoc
+documents it, whether it is a Python class or a `cdef class`. The bases recognized are
+builtin exceptions (also spelled `builtins.KeyError`, or through a module-level alias such
+as `Error = KeyError`), exception classes of the same module (also nested ones, such as
+`Outer.Error`), and cimported `cdef class` types that derive from an exception. A module
+name that shadows a builtin, such as a class `Warning`, is not the builtin. A base
+imported from another Python module is not resolved, so its subclasses stay classes.
 
 ## Module Targets and the Module Index
 
@@ -163,9 +170,13 @@ Index:
    :synopsis: Points and polygons.
 ```
 
-Documenting a module twice warns `Duplicate Cython target ... (module)`; add `:no-index:`
-to the second directive. Write `cython:module` by hand to register a module without
-rendering it.
+A module may be documented by several `autocython` directives, on one page or on
+several. The first directive for a module owns its target and index entry. A later one
+adds no target; its `:synopsis:`, `:platform:`, and `:deprecated:` only fill in what the
+first left empty. Write `cython:module` by hand to register a module without rendering
+it. A hand-written `cython:module` takes the target over from an `autocython` directive
+on any page; two hand-written ones for the same module warn `Duplicate Cython target ...
+(module)`.
 
 The index page is `cython-modindex`, like Python's `py-modindex`. Link to it with
 `` {ref}`cython-modindex` `` in a MyST page or `` :ref:`cython-modindex` `` in
@@ -225,8 +236,8 @@ The members of a base that is not a Cython class on the source paths cannot be r
 With `:inherited-members:`, such a base produces one warning per rendered class, naming
 every base concerned, unless the option's value excludes it. Classes that are not
 rendered, because of the member rules or a `cython-skip-member` handler, do not warn.
-`object` never warns, and without `:inherited-members:` such bases are skipped
-silently.
+`object` and other builtin types, such as `Exception` or `dict`, never warn, and
+without `:inherited-members:` such bases are skipped silently.
 
 ### Docstring Inheritance
 

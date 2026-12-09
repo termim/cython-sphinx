@@ -105,33 +105,35 @@ or a target of the wrong kind produces one warning, and nothing is rendered.
 `autocython` and the single-object directives emit these directives; they can also be
 written by hand with a fully qualified signature.
 
-| Directive           | Object type                                                           | Roles                            |
-| ------------------- | --------------------------------------------------------------------- | -------------------------------- |
-| `cython:module`     | Cython module (a target, an index entry, and the Cython Module Index) | `cython:mod`                     |
-| `cython:function`   | Cython function (also Python `def` functions and methods)             | `cython:func`                    |
-| `cython:class`      | Python class                                                          | `cython:class`                   |
-| `cython:type`       | Cython extension type                                                 | `cython:type`                    |
-| `cython:field`      | Cython field (of an extension type, struct, or union)                 | `cython:field`, `cython:attr`    |
-| `cython:property`   | Cython property (of an extension type or Python class)                | `cython:prop`, `cython:attr`     |
-| `cython:data`       | Cython module variable (`cdef` at module level)                       | `cython:data`                    |
-| `cython:struct`     | C struct                                                              | `cython:struct`, `cython:type`   |
-| `cython:union`      | C union                                                               | `cython:union`, `cython:type`    |
-| `cython:enum`       | C enum (`cdef`, `cpdef`, or `ctypedef enum`)                          | `cython:enum`, `cython:type`     |
-| `cython:enumerator` | C enum value                                                          | `cython:enumerator`              |
-| `cython:ctypedef`   | C typedef (`ctypedef`)                                                | `cython:ctypedef`, `cython:type` |
-| `cython:exception`  | Python exception class                                                | `cython:exc`, `cython:class`     |
+| Directive           | Object type                                                           | Roles                              |
+| ------------------- | --------------------------------------------------------------------- | ---------------------------------- |
+| `cython:module`     | Cython module (a target, an index entry, and the Cython Module Index) | `cython:mod`                       |
+| `cython:function`   | Cython function (also Python `def` functions and methods)             | `cython:func`                      |
+| `cython:class`      | Python class                                                          | `cython:class`                     |
+| `cython:type`       | Cython extension type                                                 | `cython:type`                      |
+| `cython:field`      | Cython field (of an extension type, struct, or union)                 | `cython:field`, `cython:attr`      |
+| `cython:property`   | Cython property (of an extension type or Python class)                | `cython:prop`, `cython:attr`       |
+| `cython:data`       | Cython module variable (`cdef` at module level)                       | `cython:data`                      |
+| `cython:struct`     | C struct                                                              | `cython:struct`, `cython:type`     |
+| `cython:union`      | C union                                                               | `cython:union`, `cython:type`      |
+| `cython:enum`       | C enum (`cdef`, `cpdef`, or `ctypedef enum`)                          | `cython:enum`, `cython:type`       |
+| `cython:enumerator` | C enum value                                                          | `cython:enumerator`, `cython:data` |
+| `cython:ctypedef`   | C typedef (`ctypedef`)                                                | `cython:ctypedef`, `cython:type`   |
+| `cython:exception`  | Exception class (Python class or `cdef class`)                        | `cython:exc`, `cython:class`       |
 
 `cython:module` takes the module's dotted name and these options; its content is parsed
-as reStructuredText:
+as reStructuredText. The first `cython:module` for a module owns its target; see
+[Using autocython](using-autocython.md) for a module documented more than once.
 
-| Option           | Value | Effect                                             |
-| ---------------- | ----- | -------------------------------------------------- |
-| `synopsis`       | Text  | One-line summary shown in the Cython Module Index  |
-| `platform`       | Text  | Platforms the module runs on, shown in the index   |
-| `deprecated`     | Flag  | Mark the module as deprecated in the index         |
-| `no-index`       | Flag  | Render the content without a target or index entry |
-| `no-index-entry` | Flag  | Keep the target but add no general index entry     |
-| `noindex`        | Flag  | Alias of `no-index`                                |
+| Option           | Value | Effect                                                                                                            |
+| ---------------- | ----- | ----------------------------------------------------------------------------------------------------------------- |
+| `synopsis`       | Text  | One-line summary shown in the Cython Module Index                                                                 |
+| `platform`       | Text  | Platforms the module runs on, shown in the index                                                                  |
+| `deprecated`     | Flag  | Mark the module as deprecated in the index                                                                        |
+| `no-index`       | Flag  | Render the content without a target or index entry                                                                |
+| `no-index-entry` | Flag  | Keep the target but add no general index entry                                                                    |
+| `noindex`        | Flag  | Alias of `no-index`                                                                                               |
+| `auto`           | Flag  | Internal, set by `autocython`: a later directive for a module that has a target only fills its empty index fields |
 
 Registered modules are listed on the Cython Module Index page, `cython-modindex`
 (reference it with `` :ref:`cython-modindex` `` or add it to a toctree). The page is not
@@ -159,7 +161,7 @@ the target.
 | `cython:field`      | `cython:field` targets                                                                                        | `` :cython:field:`package.geometry.Point.x` ``        | [Using autocython](using-autocython.md) |
 | `cython:attr`       | `cython:field` and `cython:property` targets                                                                  | `` :cython:attr:`package.geometry.Point.x` ``         | [Using autocython](using-autocython.md) |
 | `cython:prop`       | `cython:property` targets                                                                                     | `` :cython:prop:`package.geometry.Shape.area` ``      | [Using autocython](using-autocython.md) |
-| `cython:data`       | `cython:data` targets                                                                                         | `` :cython:data:`package.geometry.counter` ``         | [Using autocython](using-autocython.md) |
+| `cython:data`       | `cython:data` and `cython:enumerator` targets                                                                 | `` :cython:data:`package.geometry.counter` ``         | [Using autocython](using-autocython.md) |
 | `cython:struct`     | `cython:struct` targets                                                                                       | `` :cython:struct:`package.geometry.Pair` ``          | [Using autocython](using-autocython.md) |
 | `cython:union`      | `cython:union` targets                                                                                        | `` :cython:union:`package.geometry.Value` ``          | [Using autocython](using-autocython.md) |
 | `cython:enum`       | `cython:enum` targets                                                                                         | `` :cython:enum:`package.geometry.Color` ``           | [Using autocython](using-autocython.md) |
@@ -168,8 +170,9 @@ the target.
 | `cython:exc`        | `cython:exception` targets                                                                                    | `` :cython:exc:`package.geometry.ShapeError` ``       | [Using autocython](using-autocython.md) |
 | `cython:base`       | `cython:class`, `cython:type`, or `cython:exception` targets; plain text, without a warning, when none exists | `` :cython:base:`package.geometry.Shape` ``           | [Using autocython](using-autocython.md) |
 
-Use fully qualified names. Unresolved, ambiguous, and duplicate targets produce Sphinx
-warnings; see [Diagnostics](diagnostics.md). `cython:base` is the exception: the
+Use fully qualified names. When a short name matches several targets, the role's own
+object type wins: `cython:type` prefers an extension type over a struct of the same name.
+Unresolved, ambiguous, and duplicate targets produce Sphinx warnings; see [Diagnostics](diagnostics.md). `cython:base` is the exception: the
 `Bases:` line uses it, and a base documented nowhere is not an error.
 
 ## Events
