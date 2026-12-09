@@ -73,7 +73,7 @@ rendered inside the documented object.
 | `cython:autodata`      | Module variable or anonymous-enum value | One variable (`cython:data`) or enum value (`cython:enumerator`) | [Using autocython](using-autocython.md) |
 | `cython:autoattribute` | Field or named-enum value               | One field (`cython:field`) or enum value (`cython:enumerator`)   | [Using autocython](using-autocython.md) |
 | `cython:autoproperty`  | Property of a class                     | One property (`cython:property` target)                          | [Using autocython](using-autocython.md) |
-| `cython:autoexception` | Python exception class                  | As `cython:autoclass`, as a `cython:exception` target            | [Using autocython](using-autocython.md) |
+| `cython:autoexception` | Exception class (Python or `cdef`)      | As `cython:autoclass`, as a `cython:exception` target            | [Using autocython](using-autocython.md) |
 | `cython:autotype`      | Struct, union, enum, or ctypedef        | The type with all its fields or enum values, nested inside it    | [Using autocython](using-autocython.md) |
 
 | Option              | Directives                                 | Value                                | Default                      | Effect                                                                       |
@@ -152,23 +152,23 @@ the target.
 
 ## `cython` Domain Roles
 
-| Role                | Resolves to                                                                                                   | Example                                               | Details                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------- |
-| `cython:mod`        | `cython:module` targets                                                                                       | `` :cython:mod:`package.geometry` ``                  | [Using autocython](using-autocython.md) |
-| `cython:func`       | `cython:function` targets                                                                                     | `` :cython:func:`package.geometry.distance` ``        | [Using autocython](using-autocython.md) |
-| `cython:class`      | `cython:class` and `cython:exception` targets                                                                 | `` :cython:class:`package.geometry.Shape` ``          | [Using autocython](using-autocython.md) |
-| `cython:type`       | `cython:type`, `cython:struct`, `cython:union`, `cython:enum`, and `cython:ctypedef` targets                  | `` :cython:type:`package.geometry.Point` ``           | [Using autocython](using-autocython.md) |
-| `cython:field`      | `cython:field` targets                                                                                        | `` :cython:field:`package.geometry.Point.x` ``        | [Using autocython](using-autocython.md) |
-| `cython:attr`       | `cython:field` and `cython:property` targets                                                                  | `` :cython:attr:`package.geometry.Point.x` ``         | [Using autocython](using-autocython.md) |
-| `cython:prop`       | `cython:property` targets                                                                                     | `` :cython:prop:`package.geometry.Shape.area` ``      | [Using autocython](using-autocython.md) |
-| `cython:data`       | `cython:data` and `cython:enumerator` targets                                                                 | `` :cython:data:`package.geometry.counter` ``         | [Using autocython](using-autocython.md) |
-| `cython:struct`     | `cython:struct` targets                                                                                       | `` :cython:struct:`package.geometry.Pair` ``          | [Using autocython](using-autocython.md) |
-| `cython:union`      | `cython:union` targets                                                                                        | `` :cython:union:`package.geometry.Value` ``          | [Using autocython](using-autocython.md) |
-| `cython:enum`       | `cython:enum` targets                                                                                         | `` :cython:enum:`package.geometry.Color` ``           | [Using autocython](using-autocython.md) |
-| `cython:enumerator` | `cython:enumerator` targets                                                                                   | `` :cython:enumerator:`package.geometry.Color.RED` `` | [Using autocython](using-autocython.md) |
-| `cython:ctypedef`   | `cython:ctypedef` targets                                                                                     | `` :cython:ctypedef:`package.geometry.Size` ``        | [Using autocython](using-autocython.md) |
-| `cython:exc`        | `cython:exception` targets                                                                                    | `` :cython:exc:`package.geometry.ShapeError` ``       | [Using autocython](using-autocython.md) |
-| `cython:base`       | `cython:class`, `cython:type`, or `cython:exception` targets; plain text, without a warning, when none exists | `` :cython:base:`package.geometry.Shape` ``           | [Using autocython](using-autocython.md) |
+| Role                | Resolves to                                                                                                                          | Example                                               | Details                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | --------------------------------------- |
+| `cython:mod`        | `cython:module` targets                                                                                                              | `` :cython:mod:`package.geometry` ``                  | [Using autocython](using-autocython.md) |
+| `cython:func`       | `cython:function` targets                                                                                                            | `` :cython:func:`package.geometry.distance` ``        | [Using autocython](using-autocython.md) |
+| `cython:class`      | `cython:class` and `cython:exception` targets                                                                                        | `` :cython:class:`package.geometry.Shape` ``          | [Using autocython](using-autocython.md) |
+| `cython:type`       | `cython:type`, `cython:struct`, `cython:union`, `cython:enum`, and `cython:ctypedef` targets; not exceptions, even `cdef class` ones | `` :cython:type:`package.geometry.Point` ``           | [Using autocython](using-autocython.md) |
+| `cython:field`      | `cython:field` targets                                                                                                               | `` :cython:field:`package.geometry.Point.x` ``        | [Using autocython](using-autocython.md) |
+| `cython:attr`       | `cython:field` and `cython:property` targets                                                                                         | `` :cython:attr:`package.geometry.Point.x` ``         | [Using autocython](using-autocython.md) |
+| `cython:prop`       | `cython:property` targets                                                                                                            | `` :cython:prop:`package.geometry.Shape.area` ``      | [Using autocython](using-autocython.md) |
+| `cython:data`       | `cython:data` and `cython:enumerator` targets                                                                                        | `` :cython:data:`package.geometry.counter` ``         | [Using autocython](using-autocython.md) |
+| `cython:struct`     | `cython:struct` targets                                                                                                              | `` :cython:struct:`package.geometry.Pair` ``          | [Using autocython](using-autocython.md) |
+| `cython:union`      | `cython:union` targets                                                                                                               | `` :cython:union:`package.geometry.Value` ``          | [Using autocython](using-autocython.md) |
+| `cython:enum`       | `cython:enum` targets                                                                                                                | `` :cython:enum:`package.geometry.Color` ``           | [Using autocython](using-autocython.md) |
+| `cython:enumerator` | `cython:enumerator` targets                                                                                                          | `` :cython:enumerator:`package.geometry.Color.RED` `` | [Using autocython](using-autocython.md) |
+| `cython:ctypedef`   | `cython:ctypedef` targets                                                                                                            | `` :cython:ctypedef:`package.geometry.Size` ``        | [Using autocython](using-autocython.md) |
+| `cython:exc`        | `cython:exception` targets                                                                                                           | `` :cython:exc:`package.geometry.ShapeError` ``       | [Using autocython](using-autocython.md) |
+| `cython:base`       | `cython:class`, `cython:type`, or `cython:exception` targets; plain text, without a warning, when none exists                        | `` :cython:base:`package.geometry.Shape` ``           | [Using autocython](using-autocython.md) |
 
 Use fully qualified names. When a short name matches several targets, the role's own
 object type wins: `cython:type` prefers an extension type over a struct of the same name.

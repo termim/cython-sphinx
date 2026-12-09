@@ -14,7 +14,7 @@ written. It documents these declarations:
 | `cdef`, `cpdef`, and Python `def` functions and methods | `cython:function`                  |
 | Extension types (`cdef class`)                          | `cython:type`                      |
 | Python classes                                          | `cython:class`                     |
-| Python exception classes                                | `cython:exception`                 |
+| Exception classes (Python classes and `cdef class`)     | `cython:exception`                 |
 | Fields of extension types, structs, and unions          | `cython:field`                     |
 | Properties of extension types and Python classes        | `cython:property`                  |
 | Module-level `cdef` variables                           | `cython:data`                      |
@@ -156,6 +156,9 @@ as `Error = KeyError`), exception classes of the same module (also nested ones, 
 `Outer.Error`), and cimported `cdef class` types that derive from an exception. A module
 name that shadows a builtin, such as a class `Warning`, is not the builtin. A base
 imported from another Python module is not resolved, so its subclasses stay classes.
+Link to an exception with `cython:exc` (or `cython:class`, as for any class); like
+autodoc's `py:class` and `py:exc`, `cython:type` does not resolve an exception, even one
+declared with `cdef class`.
 
 ## Module Targets and the Module Index
 
