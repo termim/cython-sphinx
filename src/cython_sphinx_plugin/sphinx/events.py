@@ -142,16 +142,9 @@ def decide_skip(app: Sphinx, entry: DocumentationEntry, options: CythonEventOpti
     if entry.is_target or entry.parent_kind is None:
         return False
 
-    what = entry.parent_kind
-    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
-    arguments = (what, name, None, entry.default_skip, options)
-    decision = _emit_firstresult(app, SKIP_MEMBER, declaration.qualified_name, arguments)
-    source = SKIP_MEMBER
-    if decision is None and _bridge_enabled(app):
-        decision = _emit_firstresult(
-            app, _AUTODOC_SKIP_MEMBER, declaration.qualified_name, arguments
-        )
-        source = _AUTODOC_SKIP_MEMBER
+    decision, source = _skip_decision(
+        app, entry.parent_kind, declaration, entry.default_skip, options
+    )
     if decision is None:
         decision = entry.default_skip
         source = "default"
@@ -164,6 +157,42 @@ def decide_skip(app: Sphinx, entry: DocumentationEntry, options: CythonEventOpti
         entry.skip_reason,
     )
     return skip
+
+
+def skip_member_decision(
+    app: Sphinx,
+    what: EventWhat,
+    declaration: Declaration,
+    default_skip: bool,
+    options: CythonEventOptions,
+) -> bool | None:
+    """Return the first decision of the skip-member handlers, else ``None``."""
+    decision, source = _skip_decision(app, what, declaration, default_skip, options)
+    logger.debug(
+        "Skip decision for %s: %s (source: %s)", declaration.qualified_name, decision, source
+    )
+    return None if decision is None else bool(decision)
+
+
+def _skip_decision(
+    app: Sphinx,
+    what: str,
+    declaration: Declaration,
+    default_skip: bool,
+    options: CythonEventOptions,
+) -> tuple[object, str]:
+    """Emit ``cython-skip-member``, then ``autodoc-skip-member`` through the bridge."""
+    name = declaration.qualified_name.rsplit(".", maxsplit=1)[-1]
+    arguments = (what, name, None, default_skip, options)
+    decision = _emit_firstresult(app, SKIP_MEMBER, declaration.qualified_name, arguments)
+    if decision is not None:
+        return decision, SKIP_MEMBER
+    if _bridge_enabled(app):
+        decision = _emit_firstresult(
+            app, _AUTODOC_SKIP_MEMBER, declaration.qualified_name, arguments
+        )
+        return decision, _AUTODOC_SKIP_MEMBER
+    return None, "none"
 
 
 def process_docstring(

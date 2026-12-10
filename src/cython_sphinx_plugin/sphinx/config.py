@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -73,6 +74,65 @@ _AUTODOC_SETTINGS: dict[str, tuple[str, tuple[object, ...], object, str]] = {
     ),
 }
 
+# cython_autosummary_<name>: (autosummary_<name>, accepted types, Sphinx's default,
+# Sphinx's rebuild scope for it, description).
+AUTOSUMMARY_SETTINGS: dict[str, tuple[str, tuple[type, ...], object, str, str]] = {
+    "cython_autosummary_generate": (
+        "autosummary_generate",
+        (bool, list, tuple),
+        True,
+        "env",
+        "Generate stub pages for cython:autosummary tables: True, False, or documents.",
+    ),
+    "cython_autosummary_generate_overwrite": (
+        "autosummary_generate_overwrite",
+        (bool,),
+        True,
+        "",
+        "Rewrite existing stub pages whose generated content changed.",
+    ),
+    "cython_autosummary_context": (
+        "autosummary_context",
+        (dict,),
+        {},
+        "env",
+        "Extra variables for the stub page templates.",
+    ),
+    "cython_autosummary_filename_map": (
+        "autosummary_filename_map",
+        (dict,),
+        {},
+        "html",
+        "Stub file names for qualified names, without the suffix.",
+    ),
+    "cython_autosummary_imported_members": (
+        "autosummary_imported_members",
+        (bool,),
+        False,
+        "",
+        "List imported names in generated module pages.",
+    ),
+    "cython_autosummary_ignore_module_all": (
+        "autosummary_ignore_module_all",
+        (bool,),
+        True,
+        "env",
+        "Ignore __all__ when listing members in generated module pages.",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class AutosummarySettings:
+    """The effective ``cython_autosummary_*`` settings."""
+
+    generate: bool | list[str] | tuple[str, ...]
+    generate_overwrite: bool
+    context: dict[str, object]
+    filename_map: dict[str, str]
+    imported_members: bool
+    ignore_module_all: bool
+
 
 def register_config(app: Sphinx) -> None:
     """Register source-discovery and signature-display settings."""
@@ -120,8 +180,11 @@ def register_config(app: Sphinx) -> None:
     )
     for name, (_, _, _, description) in _AUTODOC_SETTINGS.items():
         app.add_config_value(name, None, "env", description=description)
+    for name, (_, _, _, scope, description) in AUTOSUMMARY_SETTINGS.items():
+        app.add_config_value(name, None, scope, description=description)
     app.connect("config-inited", _validate_default_options)
     app.connect("config-inited", _validate_autodoc_settings)
+    app.connect("config-inited", _validate_autosummary_settings)
 
 
 def _validate_default_options(app: Sphinx, config: Config) -> None:
@@ -151,6 +214,51 @@ def _validate_autodoc_settings(app: Sphinx, config: Config) -> None:
         )
     for name in _AUTODOC_SETTINGS:
         logger.debug("Effective %s: %r", name, _autodoc_setting(app, name))
+
+
+def _validate_autosummary_settings(app: Sphinx, config: Config) -> None:
+    """Report ``cython_autosummary_*`` values of the wrong type once, at ``conf.py``."""
+    for name, (_, types, _, _, _) in AUTOSUMMARY_SETTINGS.items():
+        value = getattr(config, name)
+        if value is None or _has_type(value, types):
+            continue
+        logger.warning(
+            "Invalid %s %r; expected None or a value of type %s. Using the fallback value.",
+            name,
+            value,
+            " or ".join(kind.__name__ for kind in types),
+            location=_config_location(app, name),
+            type="cython",
+            subtype="config",
+        )
+    logger.debug("Effective Cython autosummary settings: %r", get_autosummary_settings(app))
+
+
+def get_autosummary_settings(app: Sphinx) -> AutosummarySettings:
+    """Return the effective ``cython_autosummary_*`` settings.
+
+    ``None`` takes the matching ``autosummary_*`` value when ``sphinx.ext.autosummary``
+    is loaded and ``cython_inherit_autodoc_defaults`` is on, else Sphinx's default.
+    """
+    values: dict[str, object] = {}
+    for name, (autosummary_name, types, default, _, _) in AUTOSUMMARY_SETTINGS.items():
+        key = name.removeprefix("cython_autosummary_")
+        value = getattr(app.config, name)
+        source = "cython"
+        if value is None or not _has_type(value, types):
+            value, source = default, "default"
+            if app.config.cython_inherit_autodoc_defaults:
+                fallback = _optional_config(app, autosummary_name)
+                if fallback is not None and _has_type(fallback, types):
+                    value, source = fallback, autosummary_name
+        logger.debug("%s = %r (source: %s)", name, value, source)
+        values[key] = value
+    return AutosummarySettings(**values)  # type: ignore[arg-type]
+
+
+def _has_type(value: object, types: tuple[type, ...]) -> bool:
+    # ``bool`` is an ``int``; ``type() in`` keeps 1 from passing as a bool setting.
+    return type(value) in types
 
 
 def _is_accepted(value: object, accepted: tuple[object, ...]) -> bool:

@@ -65,6 +65,11 @@ def test_wheel_and_sdist_build_from_package_sources(tmp_path: Path) -> None:
     )
     with zipfile.ZipFile(wheel) as archive:
         assert "cython_sphinx_plugin/sphinx/domains.py" in archive.namelist()
+        for template in ("base", "module", "class"):
+            assert (
+                f"cython_sphinx_plugin/sphinx/templates/cython_autosummary/{template}.rst"
+                in archive.namelist()
+            )
         assert "cython_sphinx_plugin/services/cython_documentation_service.py" in archive.namelist()
         license_metadata = next(
             name for name in archive.namelist() if name.endswith(".dist-info/METADATA")

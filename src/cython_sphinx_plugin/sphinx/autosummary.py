@@ -20,6 +20,7 @@ from sphinx.util.typing import OptionSpec
 
 from cython_sphinx_plugin.services.autosummary import SummaryItem, summarize
 from cython_sphinx_plugin.sphinx.config import (
+    get_autosummary_settings,
     get_class_content,
     get_docstring_signature,
     get_inherit_docstrings,
@@ -216,9 +217,7 @@ class CythonAutosummary(SphinxDirective):
         dirname = posixpath.dirname(self.env.current_document.docname)
         prefix = self.options["toctree"].strip()
         excluded = Matcher(self.config.exclude_patterns)
-        filename_map: dict[str, str] = (
-            getattr(app.config, "cython_autosummary_filename_map", None) or {}
-        )
+        filename_map = get_autosummary_settings(app).filename_map
         docnames: list[str] = []
         for item in items:
             real_name = filename_map.get(item.qualified_name, item.qualified_name)
