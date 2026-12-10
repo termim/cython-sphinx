@@ -155,6 +155,8 @@ class CythonDocumentation:
     class_mro: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # Where inherited docstrings were written, by the inheriting declaration's name.
     docstring_sources: tuple[tuple[str, DocstringSource], ...] = ()
+    # The module's literal ``__all__`` (whatever the options); None when absent.
+    module_all: tuple[str, ...] | None = None
 
 
 def document_cython_module(
@@ -1201,6 +1203,7 @@ def _parsed_documentation(
         class_members=selection.class_members,
         class_mro=selection.class_mro,
         docstring_sources=selection.docstring_sources,
+        module_all=parsed.module_all,
     )
 
 

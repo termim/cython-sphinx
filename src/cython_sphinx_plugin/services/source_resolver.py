@@ -229,14 +229,19 @@ def resolve_module_source(
 def _module_candidates(
     module_name: str, module_path: Path, roots: tuple[Path, ...]
 ) -> list[ModuleSources]:
-    """Return the module's sources under each root that contains them."""
+    """Return the module's sources under each root that contains them.
+
+    A package (a directory with ``__init__.pxd`` or ``__init__.pyx``) is the module of
+    its ``__init__`` files when no ``<name>.pxd``/``<name>.pyx`` exists next to it.
+    """
     candidates: list[ModuleSources] = []
     for root in roots:
         base_path = root / module_path
-        pxd_path = base_path.with_suffix(".pxd")
-        pyx_path = base_path.with_suffix(".pyx")
-        existing_pxd = pxd_path.resolve() if pxd_path.is_file() else None
-        existing_pyx = pyx_path.resolve() if pyx_path.is_file() else None
+        existing_pxd, existing_pyx = _existing_pair(base_path)
+        if existing_pxd is None and existing_pyx is None:
+            existing_pxd, existing_pyx = _existing_pair(base_path / "__init__")
+            if existing_pxd is not None or existing_pyx is not None:
+                logger.debug("Module %s is the package %s", module_name, base_path)
         if existing_pxd is not None or existing_pyx is not None:
             candidates.append(
                 ModuleSources(
@@ -247,3 +252,87 @@ def _module_candidates(
                 )
             )
     return candidates
+
+
+def _existing_pair(base_path: Path) -> tuple[Path | None, Path | None]:
+    """Return the resolved ``.pxd`` and ``.pyx`` next to ``base_path``, if they exist."""
+    pxd_path = base_path.with_suffix(".pxd")
+    pyx_path = base_path.with_suffix(".pyx")
+    return (
+        pxd_path.resolve() if pxd_path.is_file() else None,
+        pyx_path.resolve() if pyx_path.is_file() else None,
+    )
+
+
+_SOURCE_SUFFIXES = (".pxd", ".pyx")
+
+
+@dataclass(frozen=True)
+class PackageListing:
+    """The direct submodules and subpackages of a Cython package, sorted by name."""
+
+    package_name: str
+    names: tuple[str, ...]
+    issues: tuple[ResolutionIssue, ...] = ()
+
+
+def list_package_modules(
+    package_name: str, search_paths: SourceSearchPaths
+) -> PackageListing:
+    """List a package's Cython submodules (``.pxd``/``.pyx``) and subpackages.
+
+    A package is a directory under a source root with ``__init__.pxd`` or
+    ``__init__.pyx``; a ``.pxd``/``.pyx`` pair is one module.
+    """
+    if search_paths.issues:
+        return PackageListing(package_name, (), search_paths.issues)
+    if not _valid_module_name(package_name):
+        return PackageListing(
+            package_name,
+            (),
+            (
+                ResolutionIssue(
+                    "invalid-module-name",
+                    f"Invalid Cython module name: {package_name!r}",
+                ),
+            ),
+        )
+    package_path = Path(*package_name.split("."))
+    directories = [
+        root / package_path
+        for root in search_paths.source_roots
+        if _is_package(root / package_path)
+    ]
+    if not directories:
+        logger.debug(
+            "%s is not a Cython package in %s", package_name, search_paths.source_roots
+        )
+        return PackageListing(
+            package_name,
+            (),
+            (
+                ResolutionIssue(
+                    "not-a-package",
+                    f"{package_name!r} is not a Cython package: no directory with "
+                    "__init__.pxd or __init__.pyx in the configured source roots",
+                    severity="warning",
+                ),
+            ),
+        )
+    names: set[str] = set()
+    for directory in directories:
+        for path in directory.iterdir():
+            if path.is_file() and path.suffix in _SOURCE_SUFFIXES:
+                if path.stem != "__init__" and path.stem.isidentifier():
+                    names.add(path.stem)
+            elif path.is_dir() and path.name.isidentifier() and _is_package(path):
+                names.add(path.name)
+    listed = tuple(sorted(names))
+    logger.debug("Package %s in %s lists %s", package_name, directories, listed)
+    return PackageListing(package_name, listed)
+
+
+def _is_package(directory: Path) -> bool:
+    return directory.is_dir() and any(
+        (directory / f"__init__{suffix}").is_file() for suffix in _SOURCE_SUFFIXES
+    )
