@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -340,6 +341,8 @@ class _Generator:
             filename_map.get(item.qualified_name, item.qualified_name) + self.suffix
         )
         encoding = self.app.config.source_encoding
+        # ``utf-8-sig`` (Sphinx's default) reads files with or without a BOM; write none.
+        write_encoding = "utf-8" if codecs.lookup(encoding).name == "utf-8-sig" else encoding
         if stub.is_file():
             if stub.read_text(encoding=encoding) == content:
                 logger.debug("%s unchanged: %s", _LOG_PREFIX, stub)
@@ -347,7 +350,7 @@ class _Generator:
             if not self.settings.generate_overwrite:
                 logger.debug("%s kept (overwrite is off): %s", _LOG_PREFIX, stub)
                 return None
-        stub.write_text(content, encoding=encoding)
+        stub.write_text(content, encoding=write_encoding)
         logger.debug("%s wrote %s", _LOG_PREFIX, stub)
         return stub
 

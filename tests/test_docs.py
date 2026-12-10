@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,15 @@ EXPECTED_EXAMPLE_OBJECTS = {
     "geometry.Polygon": "cython:class",
     "geometry.Polygon.area": "cython:function",
 }
+
+# Registered by the stub pages that cython:autosummary generates into docs/generated/.
+EXPECTED_CATALOG_OBJECTS = {
+    "catalog": "cython:module",
+    "catalog.Item": "cython:type",
+    "catalog.lookup": "cython:function",
+    "catalog.CatalogError": "cython:exception",
+}
+GENERATED_DIR = PROJECT_ROOT / "docs" / "generated"
 
 # Documented only by the single-object directives in example.rst.
 EXPECTED_SHAPES_OBJECTS = {
@@ -177,6 +187,8 @@ def test_reference_page_lists_every_registered_name() -> None:
 
 def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     output = tmp_path / "html"
+    # Stubs left by an earlier build would hide a generation regression.
+    shutil.rmtree(GENERATED_DIR, ignore_errors=True)
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
         filter(None, [str(SOURCE_ROOT), environment.get("PYTHONPATH")])
@@ -232,8 +244,22 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     }
     assert not wrong_api, f"Unexpected api objects (expected, found): {wrong_api}"
     assert "api.internal_count" not in cython_objects, cython_objects
+    catalog_objects = {
+        name: role
+        for name, role in cython_objects.items()
+        if name == "catalog" or name.startswith("catalog.")
+    }
+    assert catalog_objects == EXPECTED_CATALOG_OBJECTS, catalog_objects
+    for stub in ("catalog", "catalog.Item", "catalog.lookup", "catalog.CatalogError"):
+        assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
+        assert (output / "generated" / f"{stub}.html").is_file(), stub
 
     example_html = (output / "example.html").read_text(encoding="utf-8")
+    tables = re.findall(r'<table class="autosummary.*?</table>', example_html, re.S)
+    assert len(tables) == 2, tables
+    # The geometry table links to the targets that autocython registers above it.
+    assert {"function", "type", "class"} <= cython_reference_types(tables[0]), tables[0]
+    assert "generated/catalog.html" in example_html
     signatures = cython_signatures(example_html)
     shapes_signatures = [sig for sig in signatures if "shapes." in sig]
     assert len(shapes_signatures) == len(EXPECTED_SHAPES_SIGNATURES), shapes_signatures

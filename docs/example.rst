@@ -233,6 +233,59 @@ its docstring. The signature shows the constructor parameters of the inherited
 These targets work with the same roles as the ``autocython`` output: the source of
 :cython:func:`shapes.Circle.area` is ``:cython:func:`shapes.Circle.area```.
 
+Summary Tables
+--------------
+
+``cython:autosummary`` lists declarations in a table with their signature and the first
+sentence of their docstring. Nothing is imported: names are resolved in the Cython
+sources, like everything else on this page. A table links to the targets that the
+directives above register, so it adds none of its own:
+
+.. code-block:: rst
+
+   .. cython:autosummary::
+
+      geometry.distance
+      geometry.centroid
+      geometry.Point
+      geometry.Polygon
+
+.. cython:autosummary::
+
+   geometry.distance
+   geometry.centroid
+   geometry.Point
+   geometry.Polygon
+
+With ``:toctree:``, the extension also writes one page per name before the sources are
+read, as ``sphinx.ext.autosummary`` does with ``autosummary_generate``, and adds those
+pages to a hidden table of contents. The ``catalog`` module below is documented only by
+these generated pages: each name in the table links to its own page.
+
+.. literalinclude:: example/catalog.pyx
+   :language: cython
+
+.. code-block:: rst
+
+   .. cython:autosummary::
+      :toctree: generated
+
+      catalog
+      catalog.Item
+      catalog.lookup
+      catalog.CatalogError
+
+.. cython:autosummary::
+   :toctree: generated
+
+   catalog
+   catalog.Item
+   catalog.lookup
+   catalog.CatalogError
+
+The pages are written to ``docs/generated/``, next to this page, from the packaged
+templates; ``templates_path`` and the ``:template:`` option replace them.
+
 Changing the Output
 -------------------
 

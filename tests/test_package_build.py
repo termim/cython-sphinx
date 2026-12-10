@@ -148,6 +148,7 @@ def test_sdist_from_tracked_files_ships_docs_example_and_skips_repo_files(
         names = [name.split("/", 1)[-1] for name in archive.getnames()]
     # The test copies `git ls-files`, so new example files must be staged first.
     for expected in (
+        "docs/example/catalog.pyx",
         "docs/example/geometry.pxd",
         "docs/example/geometry.pyx",
         "docs/example/records.pxd",

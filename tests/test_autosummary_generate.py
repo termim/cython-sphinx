@@ -267,6 +267,8 @@ def test_stubs_are_generated_with_the_packaged_templates(make_sphinx_project) ->
     assert ".. cython:autodata:: counter" in _stub(project, "geo.counter")
     assert ".. cython:automethod:: Point.norm" in _stub(project, "geo.Point.norm")
     assert "[cython-autosummary] generating" in _output(result)
+    # Sphinx reads sources as utf-8-sig by default; stubs are written without a BOM.
+    assert not (_docs(project) / "generated" / "geo.rst").read_bytes().startswith(b"\xef")
     assert "WARNING" not in _output(result)
 
 

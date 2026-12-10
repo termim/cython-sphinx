@@ -10,3 +10,4 @@ docs/_build/
 .devin
 .ai-factory
 .mcp.json
+docs/generated/
