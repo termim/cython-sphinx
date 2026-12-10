@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from support import assert_sphinx_success, build_sphinx, cython_signatures
@@ -359,13 +360,15 @@ def test_napoleon_converts_google_style_cython_docstrings(make_sphinx_project) -
     assert "google._undocumented_private" not in _signature_names(project)
 
 
-def test_napoleon_include_private_with_doc_shows_undocumented_private_members(
+def test_napoleon_include_private_with_doc_follows_none_docstring(
     make_sphinx_project,
 ) -> None:
-    # obj is None, so napoleon sees NoneType's docstring and treats the member as
-    # documented (Requirements Reconciliation item 7 of plan 0003).
+    # obj is None, so napoleon reads None.__doc__ to decide whether the member is
+    # documented (Requirements Reconciliation item 7 of plan 0003). Python 3.13 gave
+    # NoneType a docstring; before that None.__doc__ is None and the member stays hidden.
     project = _napoleon_build(
         make_sphinx_project, "napoleon_include_private_with_doc = True\n"
     )
 
-    assert "google._undocumented_private" in _signature_names(project)
+    shown = "google._undocumented_private" in _signature_names(project)
+    assert shown is (sys.version_info >= (3, 13))

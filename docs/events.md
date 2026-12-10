@@ -135,11 +135,13 @@ extensions = ["sphinx.ext.autodoc", "sphinx.ext.napoleon", "cython_sphinx_plugin
 ```
 
 napoleon handles `autodoc-skip-member` too. It reads `obj.__doc__` to find out whether a
-member is documented, and since `obj` is `None` it treats every module-level member as
-documented. With `napoleon_include_private_with_doc`,
+member is documented, and since `obj` is `None` the answer depends on the Python version.
+On Python 3.13 and later `None` has a docstring, so napoleon treats every module-level
+member as documented: with `napoleon_include_private_with_doc`,
 `napoleon_include_special_with_doc`, or `napoleon_include_init_with_doc` set to `True`,
-it therefore renders private, special, or `__init__` module members even without a
-docstring. Class members are not affected.
+it renders private, special, or `__init__` module members even without a docstring. On
+Python 3.11 and 3.12 `None.__doc__` is `None`, so napoleon treats every module-level
+member as undocumented and these settings have no effect. Class members are not affected.
 
 To keep the member rules for Cython members while using these settings, decide in a
 `cython-skip-member` handler, which runs before napoleon's handler:
