@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 from sphinx.directives import ObjectDescription
 
+from cython_sphinx_plugin.sphinx.autosummary import CythonAutosummary
 from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import (
     AUTO_MODULE_DIRECTIVES,
@@ -149,7 +150,11 @@ def _registered_names() -> dict[str, set[str]]:
             for option in directive.option_spec
         },
         "domain object types": {f"cython:{name}" for name in CythonDomain.object_types},
-        "domain directives": {f"cython:{name}" for name in CythonDomain.directives},
+        "domain directives": {
+            *(f"cython:{name}" for name in CythonDomain.directives),
+            "cython:autosummary",
+        },
+        "cython:autosummary options": set(CythonAutosummary.option_spec),
         "domain roles": {f"cython:{name}" for name in CythonDomain.roles},
         "description options": own_options,
         "cython:module options": set(CythonModuleDirective.option_spec),

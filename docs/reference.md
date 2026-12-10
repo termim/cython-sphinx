@@ -105,6 +105,35 @@ options filter only the members of `cython:autoclass` and `cython:autoexception`
 `cython:autotype` always renders every field or enum value of its type. A missing target
 or a target of the wrong kind produces one warning, and nothing is rendered.
 
+## `cython:autosummary` Directive
+
+```rst
+.. cython:autosummary::
+   :toctree: generated
+
+   package.geometry.distance
+   ~package.geometry.Point
+```
+
+A table with one row per name: the name, linked through `cython:obj`, with its
+signature, and the first sentence of its docstring. Names are resolved against the
+`module` option, then the current module (`cython:module`, `cython:currentmodule`), then
+as absolute names; nothing is imported. A `~` prefix shows only the last component.
+
+| Option         | Value                             | Effect                                                                                             |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `module`       | Dotted module name                | Resolve names relative to this module first                                                        |
+| `signatures`   | `long` (default), `short`, `none` | `long`: the untyped parameters, shortened to fit; `short`: `()` or `(…)`; `none`: no signature     |
+| `nosignatures` | Flag                              | Same as `signatures: none`                                                                         |
+| `toctree`      | Directory                         | Add a hidden toctree of `<directory>/<qualified name>` documents, relative to the page's directory |
+| `caption`      | Text                              | Caption of the hidden toctree; needs `toctree`                                                     |
+| `class`        | Class names                       | Extra classes of the table                                                                         |
+| `template`     | Template name                     | The template of the generated stub pages                                                           |
+| `recursive`    | Flag                              | Also generate stub pages for the submodules of a Cython package                                    |
+
+Only functions, methods, and classes (their constructor) have a signature. A name that
+cannot be resolved warns and gets no row; a `toctree` document that does not exist warns.
+
 ## `cython` Domain Directives
 
 `autocython` and the single-object directives emit these directives; they can also be

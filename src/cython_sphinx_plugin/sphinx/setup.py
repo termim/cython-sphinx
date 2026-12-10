@@ -6,6 +6,7 @@ from sphinx.application import Sphinx
 from sphinx.util import logging
 
 from cython_sphinx_plugin._metadata import __version__
+from cython_sphinx_plugin.sphinx.autosummary import register_autosummary
 from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import register_directives
 from cython_sphinx_plugin.sphinx.domains import register_domain
@@ -23,6 +24,7 @@ def setup(app: Sphinx) -> dict[str, object]:
     register_domain(app)
     register_typehints(app)
     register_directives(app)
+    register_autosummary(app)
     metadata: dict[str, object] = {
         "version": __version__,
         "parallel_read_safe": True,

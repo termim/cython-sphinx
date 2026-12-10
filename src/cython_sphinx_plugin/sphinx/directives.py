@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from types import SimpleNamespace
 from typing import ClassVar
 
-from docutils import languages, nodes
+from docutils import nodes
 from docutils.parsers.rst import directives, states
 from docutils.statemachine import StateMachine, StringList
 from sphinx.application import Sphinx
@@ -61,6 +60,7 @@ from cython_sphinx_plugin.sphinx.events import (
     process_docstring,
 )
 from cython_sphinx_plugin.sphinx.rendering import (
+    parse_rst_into,
     DeclarationRenderer,
     Rendering,
     append_docstring,
@@ -485,7 +485,7 @@ class _ParserBackedDirective(SphinxDirective):
                     subject_name,
                     type(self.state).__name__,
                 )
-                _parse_rst_into(generated, container, document)
+                parse_rst_into(generated, container, document)
         logger.debug(
             "Parsed %d nodes for %s from %s",
             len(container.children),
@@ -648,36 +648,6 @@ def _report_from(lines: StringList, document: nodes.document) -> Iterator[None]:
             del reporter.get_source_and_line
         else:
             reporter.get_source_and_line = original
-
-
-def _parse_rst_into(
-    lines: StringList, node: nodes.Element, document: nodes.document
-) -> None:
-    """Parse reStructuredText lines into ``node`` of an existing document."""
-    # Mirrors the memo docutils' RSTStateMachine.run builds, so that targets and
-    # labels register on the page document exactly as RSTState.nested_parse does.
-    inliner = states.Inliner()
-    inliner.init_customizations(document.settings)
-    memo = SimpleNamespace(
-        document=document,
-        reporter=document.reporter,
-        language=languages.get_language(
-            document.settings.language_code, document.reporter
-        ),
-        title_styles=[],
-        section_level=0,
-        section_bubble_up_kludge=False,
-        inliner=inliner,
-    )
-    state_machine = states.NestedStateMachine(
-        state_classes=states.state_classes,
-        initial_state="Body",
-        debug=document.reporter.debug_flag,
-    )
-    try:
-        state_machine.run(lines, 0, memo=memo, node=node, match_titles=False)
-    finally:
-        state_machine.unlink()
 
 
 class AutoCython(_ParserBackedDirective):

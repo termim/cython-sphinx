@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
+from docutils import languages, nodes
+from docutils.parsers.rst import states
 from docutils.statemachine import StringList
 from sphinx.application import Sphinx
 from sphinx.util import logging
@@ -577,3 +580,33 @@ def _qualified_signature(declaration: Declaration) -> str:
         else f"{parts[0]} {declaration.qualified_name}"
     )
     return f"{qualified}{head[len(name_part):]}{found}{tail}"
+
+
+def parse_rst_into(
+    lines: StringList, node: nodes.Element, document: nodes.document
+) -> None:
+    """Parse reStructuredText lines into ``node`` of an existing document."""
+    # Mirrors the memo docutils' RSTStateMachine.run builds, so that targets and
+    # labels register on the page document exactly as RSTState.nested_parse does.
+    inliner = states.Inliner()
+    inliner.init_customizations(document.settings)
+    memo = SimpleNamespace(
+        document=document,
+        reporter=document.reporter,
+        language=languages.get_language(
+            document.settings.language_code, document.reporter
+        ),
+        title_styles=[],
+        section_level=0,
+        section_bubble_up_kludge=False,
+        inliner=inliner,
+    )
+    state_machine = states.NestedStateMachine(
+        state_classes=states.state_classes,
+        initial_state="Body",
+        debug=document.reporter.debug_flag,
+    )
+    try:
+        state_machine.run(lines, 0, memo=memo, node=node, match_titles=False)
+    finally:
+        state_machine.unlink()
