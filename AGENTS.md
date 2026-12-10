@@ -24,10 +24,10 @@ src/
 └── cython_sphinx_plugin/
     ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
     ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), signature text (signatures.py), frozen records (model.py); no Sphinx imports
-    ├── services/      # Source resolution, member selection (__all__, imported members), inheritance, class content, type hints, default options; no Sphinx imports
-    └── sphinx/        # setup(), config values, events, autocython directives, rendering, type hint fields, cython domain
-tests/                 # Parser, signatures, module names, doc comments, declaration kinds, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events, directive and module options, class structure, module and kind directives, Sphinx integration, package-build, publish-workflow tests
-docs/                  # MyST user guides, example.rst + example/ live autocython sample (docs/_build/ is generated output)
+    ├── services/      # Source resolution, member selection (__all__, imported members), inheritance, class content, type hints, default options, autosummary lookup and member lists; no Sphinx imports
+    └── sphinx/        # setup(), config values, events, autocython directives, rendering, type hint fields, cython domain, cython:autosummary table and stub generation (templates/cython_autosummary/)
+tests/                 # Parser, signatures, module names, doc comments, declaration kinds, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events, directive and module options, class structure, module and kind directives, current module and cython:obj, autosummary service, table and stub generation, Sphinx integration, package-build, publish-workflow tests
+docs/                  # MyST user guides, example.rst + example/ live autocython and autosummary sample (docs/_build/ and docs/generated/ are generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
 .claude/skills/        # aif* workflow skills plus project skills (sphinx-extension, cython-compiler)
@@ -49,6 +49,8 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | `src/cython_sphinx_plugin/sphinx/rendering.py`                      | Generate nested domain directives: signatures, Bases line, docstrings         |
 | `src/cython_sphinx_plugin/sphinx/domains.py`                        | `cython` domain: objects, `cython:module`, module index, xrefs, merge         |
 | `src/cython_sphinx_plugin/sphinx/events.py`                         | `cython-*` events and the `autodoc-*` bridge                                  |
+| `src/cython_sphinx_plugin/sphinx/autosummary.py`                    | `cython:autosummary` table and hidden toctree                                 |
+| `src/cython_sphinx_plugin/sphinx/autosummary_generate.py`           | Scan pages and write autosummary stub pages from templates                    |
 | `src/cython_sphinx_plugin/services/cython_documentation_service.py` | Resolve, parse, select, and order one module's members                        |
 | `src/cython_sphinx_plugin/services/inheritance.py`                  | Resolve bases, linearize, inherit members and docstrings                      |
 | `src/cython_sphinx_plugin/services/class_content.py`                | Class signature, class docstring, and docstring signatures                    |
