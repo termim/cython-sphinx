@@ -227,6 +227,24 @@ class CythonObjectDescription(ObjectDescription[str]):
         return signature
 
 
+# The ``env.ref_context`` key of the current Cython module, as ``py:module`` for Python.
+CURRENT_MODULE_KEY = "cython:module"
+
+
+def _set_current_module(env: BuildEnvironment, name: str | None) -> None:
+    """Set (or, with ``None``, clear) the current Cython module of the document."""
+    if name is None:
+        env.ref_context.pop(CURRENT_MODULE_KEY, None)
+        logger.debug(
+            "Cleared the current Cython module in %s", env.current_document.docname
+        )
+        return
+    env.ref_context[CURRENT_MODULE_KEY] = name
+    logger.debug(
+        "Current Cython module in %s is %s", env.current_document.docname, name
+    )
+
+
 class CythonModuleDirective(SphinxDirective):
     """Register a Cython module target, like Python's ``py:module``."""
 
@@ -254,6 +272,7 @@ class CythonModuleDirective(SphinxDirective):
                 "Invalid Cython module name %r.", name, location=self.get_location()
             )
             return []
+        _set_current_module(self.env, name)
         content = self.parse_content_to_nodes(allow_section_headings=True)
         if "no-index" in self.options:
             logger.debug("Cython module %s is not indexed (no-index)", name)
@@ -287,6 +306,32 @@ class CythonModuleDirective(SphinxDirective):
                 )
             )
         return [*result, target, *content]
+
+
+class CythonCurrentModuleDirective(SphinxDirective):
+    """Set the current Cython module without a target, like ``py:currentmodule``.
+
+    ``None`` clears it.
+    """
+
+    has_content = False
+    required_arguments = 1
+    optional_arguments = 0
+    final_argument_whitespace = False
+    option_spec: ClassVar[OptionSpec] = {}
+
+    def run(self) -> list[nodes.Node]:
+        name = self.arguments[0].strip()
+        if name == "None":
+            _set_current_module(self.env, None)
+            return []
+        if not all(part.isidentifier() for part in name.split(".")):
+            logger.warning(
+                "Invalid Cython module name %r.", name, location=self.get_location()
+            )
+            return []
+        _set_current_module(self.env, name)
+        return []
 
 
 class CythonModuleIndex(Index):
@@ -335,6 +380,10 @@ _CLASS_TYPES = frozenset({"class", "type", "exception"})
 NAME_SEPARATORS: dict[str, str] = {"field": ":", "property": ":", "enumerator": "="}
 # The role of the Bases line; an undocumented base is not a broken reference.
 _BASE_ROLE = "base"
+# Any object type, like ``py:obj``; a missing target is plain text without a warning.
+_OBJ_ROLE = "obj"
+# Roles whose missing target is shown as text without a warning.
+_SILENT_ROLES = frozenset({_BASE_ROLE, _OBJ_ROLE})
 
 
 class CythonDomain(Domain):
@@ -368,6 +417,7 @@ class CythonDomain(Domain):
     directives = {
         **{name: CythonObjectDescription for name in object_types if name != "module"},
         "module": CythonModuleDirective,
+        "currentmodule": CythonCurrentModuleDirective,
     }
     roles = {
         "mod": XRefRole(),
@@ -387,6 +437,8 @@ class CythonDomain(Domain):
         # The Bases line: a class or type that is not documented anywhere is shown
         # as text without a warning, like autodoc's ``py:class`` outside nitpicky.
         "base": XRefRole(),
+        # Any object type, as ``py:obj``; used by ``cython:autosummary`` tables.
+        "obj": XRefRole(),
     }
 
     indices = [CythonModuleIndex]
@@ -636,7 +688,11 @@ class CythonDomain(Domain):
         contnode: nodes.Element,
     ) -> nodes.reference | None:
         logger.debug("Resolving Cython %s cross-reference to %r", typ, target)
-        object_types = self.objtypes_for_role(typ) or []
+        if typ == _OBJ_ROLE:
+            # ``objtypes_for_role`` knows no object type for ``obj``: it matches all.
+            object_types = list(self.object_types)
+        else:
+            object_types = self.objtypes_for_role(typ) or []
         typed_objects = [
             obj
             for obj in self.objects.values()
@@ -652,9 +708,11 @@ class CythonDomain(Domain):
 
         if not candidates:
             logger.debug("No Cython target found for %s:%s", typ, target)
-            if typ == _BASE_ROLE:
+            if typ in _SILENT_ROLES:
                 logger.debug(
-                    "Base %r is not documented; showing it as text without a link",
+                    "Cython %s target %r is not documented; showing it as text "
+                    "without a link",
+                    typ,
                     target,
                 )
                 return None
