@@ -182,6 +182,31 @@ because no module is imported and there are no type objects to shorten. Any othe
 produces one warning at `conf.py`, and the autodoc value or the default is used instead.
 [Using autocython](using-autocython.md) describes how signatures change.
 
+## Autosummary Pages
+
+Six settings control the stub pages that `cython:autosummary` generates. Each one
+defaults to `None`, which means the matching `autosummary_*` value when
+`sphinx.ext.autosummary` is loaded and `cython_inherit_autodoc_defaults` is `True`, and
+otherwise Sphinx's default. A value of the wrong type produces one warning at `conf.py`.
+
+| Setting                                 | Sphinx default | Effect                                                                         |
+| --------------------------------------- | -------------- | ------------------------------------------------------------------------------ |
+| `cython_autosummary_generate`           | `True`         | Scan every page (`True`), only the listed documents, or none (`False`)         |
+| `cython_autosummary_generate_overwrite` | `True`         | Rewrite stub pages whose generated content changed; `False` keeps edited ones  |
+| `cython_autosummary_context`            | `{}`           | Extra variables for the templates                                              |
+| `cython_autosummary_filename_map`       | `{}`           | File names, without the suffix, for qualified names                            |
+| `cython_autosummary_imported_members`   | `False`        | List imported names on generated module pages                                  |
+| `cython_autosummary_ignore_module_all`  | `True`         | `False` lists only the names in `__all__` on generated module pages            |
+
+```python
+cython_autosummary_generate = ["api"]  # only api.rst; other pages are not scanned
+cython_autosummary_filename_map = {"package.geometry.Point": "point"}
+```
+
+Template directories in `templates_path` are relative to the configuration directory.
+Generated pages stay in the source tree; add their directory to `.gitignore` when they
+should not be committed. See [Using autocython](using-autocython.md).
+
 ## Events
 
 `cython_autodoc_events = False` stops the `autodoc-process-docstring` and

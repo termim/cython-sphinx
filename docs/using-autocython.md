@@ -459,6 +459,7 @@ See :cython:func:`package.geometry.distance`,
 | `cython:attr`                                                     | Fields and properties                                  |
 | `cython:data`                                                     | Module variables                                       |
 | `cython:enumerator`                                               | Enum values                                            |
+| `cython:obj`                                                      | Any of the above; no warning when unresolved           |
 
 Duplicate targets and unresolved or ambiguous references produce Sphinx warnings.
 
@@ -532,6 +533,90 @@ A missing target or a target of the wrong kind, such as a field given to
 declaration can be documented once; do not combine a single-object directive with an
 `autocython` call that already renders the same declaration. The
 [Live Example](example.rst) shows them.
+
+## Autosummary Tables
+
+`cython:autosummary` lists declarations in a table, as Sphinx's `autosummary` does: each
+row has the name, linked to its documentation, the signature, and the first sentence of
+the docstring. Names are resolved in the Cython sources; nothing is imported.
+
+```rst
+.. cython:autosummary::
+
+   package.geometry.distance
+   ~package.geometry.Point
+```
+
+A `~` prefix shows only the last component of the name. A name is looked up relative to
+the `:module:` option first, then relative to the current module, then as an absolute
+name. `cython:module`, `autocython`, and `cython:automodule` set the current module for
+the rest of the page; `cython:currentmodule` sets it without documenting anything, and
+`cython:currentmodule:: None` clears it:
+
+```rst
+.. cython:currentmodule:: package.geometry
+
+.. cython:autosummary::
+
+   distance
+   Point.norm
+```
+
+The name links through the `cython:obj` role, which accepts any Cython object type. A
+row whose declaration is documented nowhere shows the name as plain text, without a
+warning. A name that is found in no source produces one warning and gets no row.
+
+| Option                | Effect                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `:module: name`       | Resolve names relative to this module first                                                     |
+| `:signatures: long`   | Default: the parameters, without types, shortened with `...` to fit the row                     |
+| `:signatures: short`  | `()` for no parameters, `(…)` otherwise                                                         |
+| `:signatures: none`   | No signatures; `:nosignatures:` does the same                                                   |
+| `:toctree: directory` | Add the stub page of each name, in `directory` next to this page, to a hidden table of contents |
+| `:caption: text`      | Caption of that table of contents; needs `:toctree:`                                            |
+| `:template: name`     | Template of the generated stub pages                                                            |
+| `:recursive:`         | Also generate pages for the submodules of a Cython package                                      |
+| `:class: names`       | Extra CSS classes of the table                                                                  |
+
+Only functions, methods, and classes have a signature; a class shows its constructor
+parameters. Signatures read from the docstring (`cython_docstring_signature`) take the
+place of the declared parameters. The summary is taken after the
+`cython-process-docstring` and `autodoc-process-docstring` handlers, so napoleon sections
+do not leak into it.
+
+Two parts of Sphinx's autosummary have no Cython counterpart: `autosummary_mock_imports`,
+because nothing is imported, and the `autolink` role, because `cython:obj` links any
+documented Cython name.
+
+### Generated Stub Pages
+
+When a table has `:toctree:`, the extension writes one page per name before the sources
+are read, as `sphinx.ext.autosummary` does with `autosummary_generate`. The pages are
+written to the toctree directory, relative to the page that contains the table, and named
+after the qualified name (`generated/package.geometry.Point.rst`). Tables are found in
+reStructuredText and MyST pages; `.rst` must be one of the `source_suffix` entries,
+because the pages are reStructuredText.
+
+The packaged templates `cython_autosummary/module.rst`, `class.rst`, and `base.rst` write
+a `cython:automodule`, `cython:autoclass`, or the `cython:auto*` directive of the
+declaration's kind. The module page lists its functions, classes, exceptions, C types,
+and variables in further tables; with `:recursive:`, also its submodules, which get pages
+of their own. The class page lists methods and attributes. Copy a template into a
+`templates_path` directory under `cython_autosummary/` to change it, or name another
+template with `:template:`. Templates get Sphinx's variables (`fullname`, `module`,
+`objname`, `name`, `objtype`, `members`, `functions`, `classes`, `exceptions`,
+`attributes`, `methods`, `inherited_members`, `modules`, and their `all_*` forms) plus
+`types` and `all_types`, and the `escape` and `underline` filters.
+
+`cython-skip-member` and `autodoc-skip-member` handlers remove members from these lists;
+`what` is the member's own type, as in Sphinx's autosummary.
+[Configuration](configuration.md) lists the `cython_autosummary_*` settings.
+
+Each declaration can be documented once. If `autodoc_default_options` or
+`cython_default_options` sets `members`, a generated module page documents its classes,
+and so does each generated class page: Sphinx warns about duplicate targets, as it does
+with Python's autosummary. Drop `members` from the defaults, or list the module but not
+its classes in the table.
 
 ## Use with Sphinx autodoc
 
