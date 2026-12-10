@@ -198,3 +198,38 @@ def test_def_extension_and_builtin_types_are_kept(document_module) -> None:
         "other", "positional_or_keyword", "P", None, annotated=False
     )
     assert m.parameters[2].type_spelling == "list"
+
+
+ASYNC_SOURCE = (
+    "async def coro(int a) -> int:\n"
+    "    return a\n"
+    "\n"
+    "async def agen():\n"
+    "    yield 1\n"
+    "\n"
+    "def gen():\n"
+    "    yield 1\n"
+    "\n"
+    "def plain():\n"
+    "    pass\n"
+    "\n"
+    "class K:\n"
+    "    async def m(self):\n"
+    "        pass\n"
+    "\n"
+    "cdef class E:\n"
+    "    async def m(self):\n"
+    "        pass\n"
+)
+
+
+def test_async_def_keeps_the_async_keyword(document_module) -> None:
+    declarations = _declarations(document_module, {"mod.pyx": ASYNC_SOURCE})
+
+    assert declarations["mod.coro"].signature == "async def coro(int a) -> int"
+    assert declarations["mod.coro"].untyped_signature == "async def coro(a)"
+    assert declarations["mod.agen"].signature == "async def agen()"
+    assert declarations["mod.K.m"].signature == "async def m(self)"
+    assert declarations["mod.E.m"].signature == "async def m(self)"
+    assert declarations["mod.gen"].signature == "def gen()"
+    assert declarations["mod.plain"].signature == "def plain()"

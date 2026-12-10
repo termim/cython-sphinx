@@ -791,7 +791,13 @@ def _declarations_from_tree(
             return _python_property(
                 node, role, qualified_name, source_path, line, member_parent
             )
-        logger.debug("Extracted Python def %s from %s:%d", qualified_name, source_path, line)
+        logger.debug(
+            "Extracted Python def %s from %s:%d (async: %s)",
+            qualified_name,
+            source_path,
+            line,
+            _is_async_def(node),
+        )
         parameters, return_type = _python_parameters(node, str(node.name))
         logger.debug(
             "Parameters of %s: %s; return %s", qualified_name, parameters, return_type
@@ -1512,11 +1518,20 @@ def _python_function_signature(
     """Spell a ``def`` signature; the untyped form has no return annotation."""
     entry = getattr(node, "entry", None)
     function_name = str(getattr(node, "name", None) or getattr(entry, "name", ""))
-    prefix = "async def" if getattr(node, "is_async_def", False) else "def"
+    prefix = "async def" if _is_async_def(node) else "def"
     signature = f"{prefix} {function_name}({format_parameters(parameters, typed=typed)})"
     if typed and return_type:
         signature += f" -> {return_type}"
     return signature
+
+
+def _is_async_def(node: Any) -> bool:
+    """Return whether a ``def`` node is an ``async def``.
+
+    Cython replaces an ``async def`` with an ``AsyncDefNode`` (or ``AsyncGenNode``) that
+    sets ``is_coroutine`` but not the parser's ``is_async_def`` flag.
+    """
+    return bool(getattr(node, "is_async_def", False) or getattr(node, "is_coroutine", False))
 
 
 def _python_argument_name(argument: Any) -> str:

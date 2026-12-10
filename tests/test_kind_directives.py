@@ -321,3 +321,37 @@ def test_data_role_links_to_an_anonymous_enum_value(make_sphinx_project) -> None
     assert_sphinx_success(result)
 
     assert "enumerator" in cython_reference_types(_html(project))
+
+
+ASYNC_PYX = (
+    "async def fetch(int a) -> int:\n"
+    '    """Fetch."""\n'
+    "    return a\n"
+    "\n"
+    "class Client:\n"
+    '    """Client."""\n'
+    "\n"
+    "    async def close(self):\n"
+    '        """Close."""\n'
+)
+
+
+def test_async_def_renders_with_the_async_keyword(make_sphinx_project) -> None:
+    project = make_sphinx_project(
+        cython_files={"aio.pyx": ASYNC_PYX},
+        pages={
+            "index.rst": "API\n===\n\n"
+            ".. cython:autofunction:: aio.fetch\n\n"
+            ".. cython:automethod:: aio.Client.close\n\n"
+            "See :cython:func:`aio.fetch` and :cython:func:`aio.Client.close`.\n"
+        },
+    )
+    assert_sphinx_success(build_sphinx(project))
+
+    page = _html(project)
+    assert cython_signatures(page) == [
+        "async def aio.fetch(int a) -> int",
+        "async def aio.Client.close(self)",
+    ]
+    assert cython_reference_types(page) == {"function"}
+    assert _inventory(project)["aio.Client.close"] == "cython:function"
