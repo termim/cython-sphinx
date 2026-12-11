@@ -14,6 +14,17 @@ Run the unit, Sphinx integration, serial/parallel, and incremental-rebuild tests
 .venv/bin/python -P -m pytest
 ```
 
+Most of the run time is Sphinx builds, which are independent of each other. To run the
+tests in parallel with `pytest-xdist` (a dev dependency), one worker per CPU core:
+
+```bash
+.venv/bin/python -P -m pytest -n auto --dist loadfile
+```
+
+`--dist loadfile` keeps the tests of one file on one worker. `test_docs.py` builds the
+project's own `docs/` tree and writes stub pages into `docs/generated/`, so its tests
+must not run at the same time as each other. `make test` runs the suite this way.
+
 Build both package formats; the command writes distributions under `dist/`:
 
 ```bash
@@ -37,15 +48,15 @@ python -m pip install pytest-cov
 The root `Makefile` wraps these commands. It uses `.venv/bin/python` when that interpreter
 exists:
 
-| Command                         | Runs                                         |
-| ------------------------------- | -------------------------------------------- |
-| `make install`                  | Editable install with dev dependencies       |
-| `make version`                  | Git-derived and installed package versions   |
-| `make test` / `make test-cover` | Test suite / with coverage                   |
-| `make docs`                     | Sphinx HTML build with `-W`                  |
-| `make build`                    | Wheel and sdist into `dist/`                 |
-| `make audit`                    | `pip-audit` and Bandit, as in `security.yml` |
-| `make ci`                       | `test`, `build`, and `docs`                  |
+| Command                         | Runs                                          |
+| ------------------------------- | --------------------------------------------- |
+| `make install`                  | Editable install with dev dependencies        |
+| `make version`                  | Git-derived and installed package versions    |
+| `make test` / `make test-cover` | Test suite in parallel / serial with coverage |
+| `make docs`                     | Sphinx HTML build with `-W`                   |
+| `make build`                    | Wheel and sdist into `dist/`                  |
+| `make audit`                    | `pip-audit` and Bandit, as in `security.yml`  |
+| `make ci`                       | `test`, `build`, and `docs`                   |
 
 Run `make help` to list every target.
 

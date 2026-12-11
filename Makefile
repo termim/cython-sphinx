@@ -50,8 +50,8 @@ version: ## Show git-derived (setuptools_scm) and installed package versions
 ##@ Testing
 
 .PHONY: test
-test: ## Run the test suite
-	$(PY) -m pytest
+test: ## Run the test suite in parallel (pytest-xdist, one test file per worker)
+	$(PY) -m pytest -n auto --dist loadfile
 
 .PHONY: test-cover
 test-cover: ## Run tests with coverage (needs pytest-cov)
