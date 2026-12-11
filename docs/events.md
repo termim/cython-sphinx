@@ -68,6 +68,7 @@ def setup(app):
 | Struct, union, or enum                                              | `class`     |
 | Exception class                                                     | `exception` |
 | Module-level function                                               | `function`  |
+| Function documented with `cython:autodecorator`                     | `decorator` |
 | Method                                                              | `method`    |
 | Field, Python class or instance attribute, or value of a named enum | `attribute` |
 | Property                                                            | `property`  |
@@ -84,8 +85,8 @@ For a member, `cython-skip-member` handlers run first; the first handler that re
 `True` or `False` decides. When none decides and `cython_autodoc_events` is `True` (the
 default), `autodoc-skip-member` is emitted with the same arguments. When no handler
 decides, the member rules decide. `cython-skip-member` is not emitted for the module
-docstring or for the target of `cython:autoclass`, `cython:automethod`, and
-`cython:autofunction`, which is always rendered.
+docstring or for the target of `cython:autoclass`, `cython:automethod`,
+`cython:autofunction`, and `cython:autodecorator`, which is always rendered.
 
 For a docstring, all `cython-process-docstring` handlers run, then all
 `autodoc-process-docstring` handlers when `cython_autodoc_events` is `True`. All handlers

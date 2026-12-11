@@ -43,6 +43,8 @@ extension documents that declaration without importing `demo`.
 - Documents one declaration at a time with `cython:autoclass`, `cython:autofunction`,
   `cython:autodata`, `cython:autotype`, and the other `cython:auto*` directives,
   alongside autodoc's directives; `cython:automodule` is an alias of `autocython`.
+- Shows method kinds on signatures as the Python domain does (`static`, `classmethod`,
+  `abstractmethod`, `final`), and documents decorators with `cython:autodecorator`.
 - Summarizes declarations in `cython:autosummary` tables and generates a stub page for
   each, as `sphinx.ext.autosummary` does, without importing anything.
 - Supports shortened declaration display names while retaining fully qualified

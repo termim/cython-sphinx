@@ -106,11 +106,11 @@ The supported keys are every key of autodoc's `autodoc_default_options` (`member
 `member-order`, `no-index`, `no-index-entry`, `show-inheritance`, `inherited-members`,
 `class-doc-from`, `ignore-module-all`, `imported-members`, and `no-value`) and the
 Cython-only `extern-members`. A default applies only to directives that accept the
-option: `cython:automethod` and `cython:autofunction` take only `no-index` and
-`no-index-entry`; `autocython` does not take `class-doc-from`; only `autocython` takes
-`ignore-module-all` and `imported-members`; and `no-value`, which hides the values of
-enum values and Python variables and attributes, applies to `autocython`,
-`cython:autodata`, `cython:autoattribute`, and `cython:autotype`.
+option: `cython:automethod`, `cython:autofunction`, and `cython:autodecorator` take only
+`no-index` and `no-index-entry`; `autocython` does not take `class-doc-from`; only
+`autocython` takes `ignore-module-all` and `imported-members`; and `no-value`, which
+hides the values of enum values and Python variables and attributes, applies to
+`autocython`, `cython:autodata`, `cython:autoattribute`, and `cython:autotype`.
 An unknown key or a value that is not `True`, `None`, or a string in
 `cython_default_options` produces one warning at `conf.py` and is ignored.
 

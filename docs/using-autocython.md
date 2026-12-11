@@ -245,6 +245,48 @@ Link to an exception with `cython:exc` (or `cython:class`, as for any class); li
 autodoc's `py:class` and `py:exc`, `cython:type` does not resolve an exception, even one
 declared with `cdef class`.
 
+## Method Kinds
+
+Signatures show a method's kind and a class's finality before the signature, as the
+Python domain does:
+
+```text
+static def package.Plugin.describe()
+classmethod def package.Plugin.create(cls)
+abstractmethod def package.Plugin.run(self, data)
+final cdef long package.Counter.add(Counter self, long count) except *
+abstract property package.Plugin.name
+final class package.Upper
+```
+
+| Prefix           | On                                       | Comes from                                                         |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| `static`         | Methods                                  | `@staticmethod`                                                    |
+| `classmethod`    | Methods                                  | `@classmethod`                                                     |
+| `abstractmethod` | Methods                                  | `@abc.abstractmethod`                                              |
+| `abstract`       | Python properties                        | `@abc.abstractmethod` under `@property`                            |
+| `final`          | Methods, classes, extension types        | `@typing.final` or `@typing_extensions.final`; `@cython.final`     |
+
+- Decorators are found through imports and aliases (`from abc import abstractmethod as
+  am`); nothing is imported.
+- `@cython.final` marks a `cdef class` or a `cdef` method. Cython allows a final `cpdef`
+  method only in a final class; a method of a final class is not marked itself, because
+  the class carries the marker.
+- `async def` keeps its keyword in the signature: `async def package.Client.fetch(self)`.
+- Methods keep their `self` or `cls` parameter, unlike autodoc. For `cdef` and `cpdef`
+  methods it shows the C type of `self` (`cpdef double norm(Point self)`).
+- The prefix is shown only; event handlers, link targets, and the inventory see the
+  signature without it.
+
+Hand-written directives take the same flags: `:final:`, `:abstractmethod:`,
+`:classmethod:`, and `:staticmethod:`. A flag on an object type that does not take it
+produces one warning and is ignored.
+
+```rst
+.. cython:function:: def package.Plugin.describe()
+   :staticmethod:
+```
+
 ## Module Targets and the Module Index
 
 `autocython` and its alias `cython:automodule` start with a `cython:module` target for
@@ -494,6 +536,7 @@ See :cython:func:`package.geometry.distance`,
 | `cython:func`                                                     | Functions and methods                                  |
 | `cython:class`                                                    | Python classes and exceptions                          |
 | `cython:exc`                                                      | Exceptions                                             |
+| `cython:deco`                                                     | Decorators (`cython:decorator` targets)                |
 | `cython:type`                                                     | Extension types, structs, unions, enums, and ctypedefs |
 | `cython:struct`, `cython:union`, `cython:enum`, `cython:ctypedef` | That C type only                                       |
 | `cython:field`                                                    | Fields and Python class and instance attributes        |
@@ -503,7 +546,9 @@ See :cython:func:`package.geometry.distance`,
 | `cython:enumerator`                                               | Enum values                                            |
 | `cython:obj`                                                      | Any of the above; no warning when unresolved           |
 
-Duplicate targets and unresolved or ambiguous references produce Sphinx warnings.
+`cython:func` does not find a function documented only as a decorator, as `py:func` does
+not find a `py:decorator`; use `cython:deco` or `cython:obj`. Duplicate targets and
+unresolved or ambiguous references produce Sphinx warnings.
 
 ## Single-Object Directives
 
@@ -522,6 +567,7 @@ text needs it, use the single-object directives of the `cython` domain:
 | Directive              | Documents                                                                  |
 | ---------------------- | -------------------------------------------------------------------------- |
 | `cython:autofunction`  | One module-level function                                                  |
+| `cython:autodecorator` | One module-level `def` or `cpdef` function, as a decorator                 |
 | `cython:automethod`    | One method of an extension type or Python class                            |
 | `cython:autoclass`     | One extension type, Python class, or exception                             |
 | `cython:autoexception` | One exception class; the same options as `cython:autoclass`                |
@@ -545,6 +591,21 @@ Selection rules above, and with `:inherited-members:` also its inherited members
 accepts the same member options and defaults as `autocython`, plus `:class-doc-from:`;
 see Classes and Inheritance. The named target itself is always rendered, even when it is
 private, undocumented, or `extern`.
+
+`cython:autodecorator` documents a function as a decorator, as autodoc's `autodecorator`
+does: `@package.register` for a decorator that takes one parameter, and
+`@package.retry(times, delay=0.5)` otherwise. It takes a module-level `def` or `cpdef`
+function; a `cdef` function or a method produces a warning. `autocython` lists decorators
+as functions. To show one as a decorator, leave it out of the module with
+`:exclude-members:` and document it with `cython:autodecorator`:
+
+```rst
+.. cython:automodule:: package.plugins
+   :members:
+   :exclude-members: register
+
+.. cython:autodecorator:: package.plugins.register
+```
 
 `cython:autodata`, `cython:autoattribute`, and `cython:autotype` also accept autodoc's
 value options:
