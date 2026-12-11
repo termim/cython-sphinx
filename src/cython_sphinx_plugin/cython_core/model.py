@@ -22,6 +22,11 @@ DeclarationKind = Literal[
 ]
 # The canonical order of declaration kinds, taken from the type so they cannot drift.
 DECLARATION_KINDS: tuple[str, ...] = get_args(DeclarationKind)
+
+# A method's kind and finality, or a class's finality, as the Python domain shows them.
+DeclarationMarker = Literal["final", "abstractmethod", "classmethod", "staticmethod"]
+# The order markers are stored and shown in.
+DECLARATION_MARKERS: tuple[DeclarationMarker, ...] = get_args(DeclarationMarker)
 DiagnosticSeverity = Literal["error", "warning", "note"]
 ParameterKind = Literal[
     "positional_only",
@@ -83,6 +88,8 @@ class Declaration:
     ``parameters`` and ``return_type`` exist for functions; ``untyped_signature`` is
     ``signature`` without types (functions, variables, fields, properties); ``value``
     is the value text of an enumerator, or of a Python variable or class attribute.
+    ``markers`` names a method's kind and finality, or a class's finality, in
+    ``DECLARATION_MARKERS`` order.
     """
 
     qualified_name: str
@@ -103,6 +110,7 @@ class Declaration:
     return_type: str | None = field(default=None, repr=False)
     untyped_signature: str | None = field(default=None, repr=False)
     value: str | None = field(default=None, repr=False)
+    markers: tuple[DeclarationMarker, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

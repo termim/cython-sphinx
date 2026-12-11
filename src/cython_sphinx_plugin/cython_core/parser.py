@@ -8,6 +8,7 @@ import io
 import logging
 import re
 import tokenize
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -36,9 +37,11 @@ from cython_sphinx_plugin.cython_core.doc_comments import (
 )
 from cython_sphinx_plugin.cython_core.model import (
     DECLARATION_KINDS,
+    DECLARATION_MARKERS,
     ClassBase,
     Declaration,
     DeclarationKind,
+    DeclarationMarker,
     DiagnosticSeverity,
     ImportedName,
     ModuleParseResult,
@@ -431,6 +434,7 @@ def _declarations_from_scope(
                         source_path=source_path,
                         line=line,
                         bases=_extension_type_bases(entry, qualified_name),
+                        markers=_extension_type_markers(qualified_name, entry),
                     )
                 )
             if class_scope is not None:
@@ -458,6 +462,7 @@ def _declarations_from_scope(
                         source_path=source_path,
                         line=line,
                         member_parent=member_parent,
+                        markers=_c_method_markers(alternative),
                     )
                 )
             continue
@@ -793,6 +798,7 @@ def _declarations_from_tree(
     exceptions: set[str] = set()
     names = _module_names(module_node)
     property_roles = _python_property_roles(module_node, names)
+    method_decorators = _python_method_decorators(module_node, names)
 
     def nested_name(name: str, member_parent: str | None) -> str | None:
         if member_parent not in python_classes:
@@ -815,10 +821,26 @@ def _declarations_from_tree(
         role = None
         if member_parent in python_classes:
             role = property_roles.get((line, node.pos[2], str(node.name)))
+        decorators = (
+            method_decorators.get((line, node.pos[2], str(node.name)), frozenset())
+            if member_parent is not None
+            else frozenset()
+        )
         if role is not None:
             return _python_property(
-                node, role, qualified_name, source_path, line, member_parent
+                node,
+                role,
+                qualified_name,
+                source_path,
+                line,
+                member_parent,
+                markers=_python_property_markers(qualified_name, decorators),
             )
+        markers = (
+            _python_method_markers(qualified_name, node, decorators)
+            if member_parent is not None
+            else ()
+        )
         logger.debug(
             "Extracted Python def %s from %s:%d (async: %s)",
             qualified_name,
@@ -848,6 +870,7 @@ def _declarations_from_tree(
             untyped_signature=_python_function_signature(
                 node, parameters, return_type, typed=False
             ),
+            markers=markers,
         )
 
     def visit(node: Any, member_parent: str | None = None) -> None:
@@ -872,6 +895,7 @@ def _declarations_from_tree(
                 )
                 if kind == "exception":
                     exceptions.add(qualified_name)
+                class_markers = _python_class_markers(qualified_name, node, names)
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
@@ -884,6 +908,7 @@ def _declarations_from_tree(
                         line=line,
                         member_parent=member_parent,
                         bases=_python_class_bases(node, qualified_name, module_name),
+                        markers=class_markers,
                     )
                 )
                 current_parent = qualified_name
@@ -910,6 +935,7 @@ def _declarations_from_tree(
                         source_path=source_path,
                         line=line,
                         bases=_extension_type_bases(entry, qualified_name),
+                        markers=_extension_type_markers(qualified_name, entry),
                     )
                 )
                 current_parent = qualified_name
@@ -950,6 +976,7 @@ def _declarations_from_tree(
                         source_path=source_path,
                         line=line,
                         member_parent=member_parent,
+                        markers=_c_method_markers(entry),
                     )
                 )
 
@@ -1256,6 +1283,146 @@ def _property_role(node: Any, names: _ModuleNames) -> str | None:
     return attribute
 
 
+_ABSTRACT_DECORATORS = frozenset({"abc.abstractmethod"})
+_FINAL_DECORATORS = frozenset({"typing.final", "typing_extensions.final"})
+# Guards a malformed decorator chain; real chains are a few calls deep.
+_MAX_DECORATOR_DEPTH = 32
+_CALL_NODES = frozenset({"SimpleCallNode", "PyMethodCallNode", "GeneralCallNode"})
+
+
+def _decorator_chain(expression: Any, names: _ModuleNames) -> frozenset[str]:
+    """Return the resolved names of the calls wrapping a decorated definition.
+
+    Cython turns ``@a @b def f`` into ``f = a(b(f))``; each call's first positional
+    argument is the next call of the chain.
+    """
+    found: set[str] = set()
+    for _ in range(_MAX_DECORATOR_DEPTH):
+        if type(expression).__name__ not in _CALL_NODES:
+            break
+        spelling = _dotted_spelling(getattr(expression, "function", None))
+        if spelling is not None:
+            found.add(names.resolve(spelling))
+        expression = _first_call_argument(expression)
+    return frozenset(found)
+
+
+def _first_call_argument(call: Any) -> Any:
+    """Return the first positional argument of a call node, or None."""
+    for attribute in ("args", "arg_tuple", "positional_args"):
+        value = getattr(call, attribute, None)
+        if value is None:
+            continue
+        arguments = value if isinstance(value, list) else getattr(value, "args", None)
+        return arguments[0] if arguments else None
+    return None
+
+
+def _python_method_decorators(
+    module_node: Any, names: _ModuleNames
+) -> dict[tuple[int, int, str], frozenset[str]]:
+    """Map decorated Python methods to their resolved decorator names.
+
+    The key is the position and name of the ``name = decorator(name)`` assignment,
+    which is the position of the method's ``DefNode``.
+    """
+    decorators: dict[tuple[int, int, str], frozenset[str]] = {}
+    stack = [module_node]
+    while stack:
+        node = stack.pop()
+        stack.extend(_child_nodes(node))
+        if not isinstance(node, SingleAssignmentNode):
+            continue
+        target = getattr(node, "lhs", None)
+        if type(target).__name__ != "NameNode":
+            continue
+        found = _decorator_chain(getattr(node, "rhs", None), names)
+        if found:
+            key = (node.pos[1], node.pos[2], str(target.name))
+            decorators[key] = decorators.get(key, frozenset()) | found
+    logger.debug("Python method decorators: %s", decorators)
+    return decorators
+
+
+def _ordered_markers(markers: Iterable[str]) -> tuple[DeclarationMarker, ...]:
+    """Return ``markers`` in ``DECLARATION_MARKERS`` order."""
+    present = set(markers)
+    return tuple(marker for marker in DECLARATION_MARKERS if marker in present)
+
+
+def _logged_markers(
+    qualified_name: str, markers: Iterable[str]
+) -> tuple[DeclarationMarker, ...]:
+    """Order ``markers`` and log them when there are any."""
+    ordered = _ordered_markers(markers)
+    if ordered:
+        logger.debug("Markers of %s: %s", qualified_name, ", ".join(ordered))
+    return ordered
+
+
+def _python_method_markers(
+    qualified_name: str, node: Any, decorators: frozenset[str]
+) -> tuple[DeclarationMarker, ...]:
+    """Static and class methods from the compiler's flags; the rest from decorators."""
+    markers: set[str] = set()
+    if getattr(node, "is_staticmethod", False):
+        markers.add("staticmethod")
+    if getattr(node, "is_classmethod", False):
+        markers.add("classmethod")
+    if decorators & _ABSTRACT_DECORATORS:
+        markers.add("abstractmethod")
+    if decorators & _FINAL_DECORATORS:
+        markers.add("final")
+    return _logged_markers(qualified_name, markers)
+
+
+def _python_property_markers(
+    qualified_name: str, decorators: frozenset[str]
+) -> tuple[DeclarationMarker, ...]:
+    """A Python property is marked abstract by ``abc.abstractmethod``."""
+    abstract = ("abstractmethod",) if decorators & _ABSTRACT_DECORATORS else ()
+    return _logged_markers(qualified_name, abstract)
+
+
+def _python_class_markers(
+    qualified_name: str, node: Any, names: _ModuleNames
+) -> tuple[DeclarationMarker, ...]:
+    """A Python class is final when ``typing.final`` decorates it.
+
+    Cython keeps a class's decorator calls in ``PyClassDefNode.class_result``.
+    """
+    decorators = _decorator_chain(getattr(node, "class_result", None), names)
+    final = ("final",) if decorators & _FINAL_DECORATORS else ()
+    return _logged_markers(qualified_name, final)
+
+
+def _extension_type_markers(
+    qualified_name: str, entry: Any
+) -> tuple[DeclarationMarker, ...]:
+    """An extension type is final when ``cython.final`` decorates it."""
+    final = ("final",) if getattr(entry.type, "is_final_type", False) else ()
+    return _logged_markers(qualified_name, final)
+
+
+def _c_method_markers(entry: Any) -> tuple[DeclarationMarker, ...]:
+    """Return the markers of a ``cdef`` or ``cpdef`` method; none for a function.
+
+    Cython marks every method of a ``cython.final`` class final; only a method of a
+    class that is not final itself carries the marker.
+    """
+    owner = getattr(getattr(entry, "scope", None), "parent_type", None)
+    if owner is None:
+        return ()
+    markers: set[str] = set()
+    if getattr(entry.type, "is_static_method", False):
+        markers.add("staticmethod")
+    if getattr(entry, "is_final_cmethod", False) and not getattr(
+        owner, "is_final_type", False
+    ):
+        markers.add("final")
+    return _logged_markers(str(entry.qualified_name), markers)
+
+
 def _python_property(
     node: Any,
     role: str,
@@ -1263,6 +1430,8 @@ def _python_property(
     source_path: Path,
     line: int,
     member_parent: str | None,
+    *,
+    markers: tuple[DeclarationMarker, ...] = (),
 ) -> Declaration | None:
     """Return the property a decorator starts; accessors of it add nothing."""
     if role != _NEW_PROPERTY:
@@ -1285,6 +1454,7 @@ def _python_property(
         line=line,
         member_parent=member_parent,
         signature_key=("python",),
+        markers=markers,
     )
 
 
@@ -1422,6 +1592,7 @@ def _function_declaration(
     source_path: Path,
     line: int,
     member_parent: str | None,
+    markers: tuple[DeclarationMarker, ...] = (),
 ) -> Declaration:
     return_type = str(function_type.return_type)
     argument_types = tuple(str(argument.type) for argument in function_type.args)
@@ -1473,6 +1644,7 @@ def _function_declaration(
         parameters=parameters,
         return_type=hint_return_type,
         untyped_signature=untyped_signature,
+        markers=markers,
     )
 
 
