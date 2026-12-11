@@ -9,22 +9,25 @@ The parser-backed directive runs Cython's parser and analysis stages on the sour
 and stops before C code generation. The module is never imported, and no `.c` files are
 written. It documents these declarations:
 
-| Declaration                                             | Domain object type                 |
-| ------------------------------------------------------- | ---------------------------------- |
-| `cdef`, `cpdef`, and Python `def` functions and methods | `cython:function`                  |
-| Extension types (`cdef class`)                          | `cython:type`                      |
-| Python classes                                          | `cython:class`                     |
-| Exception classes (Python classes and `cdef class`)     | `cython:exception`                 |
-| Fields of extension types, structs, and unions          | `cython:field`                     |
-| Properties of extension types and Python classes        | `cython:property`                  |
-| Module-level `cdef` variables                           | `cython:data`                      |
-| Structs and unions                                      | `cython:struct`, `cython:union`    |
-| Enums and their values                                  | `cython:enum`, `cython:enumerator` |
-| `ctypedef` types                                        | `cython:ctypedef`                  |
+| Declaration                                                                 | Domain object type                 |
+| --------------------------------------------------------------------------- | ---------------------------------- |
+| `cdef`, `cpdef`, and Python `def` functions and methods                     | `cython:function`                  |
+| Extension types (`cdef class`)                                              | `cython:type`                      |
+| Python classes                                                              | `cython:class`                     |
+| Exception classes (Python classes and `cdef class`)                         | `cython:exception`                 |
+| Fields of extension types, structs, and unions                              | `cython:field`                     |
+| Python class attributes, `Enum` members, and documented instance attributes | `cython:field`                     |
+| Properties of extension types and Python classes                            | `cython:property`                  |
+| Module-level `cdef` variables                                               | `cython:data`                      |
+| Module-level Python variables                                               | `cython:data`                      |
+| Structs and unions                                                          | `cython:struct`, `cython:union`    |
+| Enums and their values                                                      | `cython:enum`, `cython:enumerator` |
+| `ctypedef` types                                                            | `cython:ctypedef`                  |
 
-Python functions and classes come from the `.pyx`. When a module has a `.pxd`, it is the
-module's C API: C declarations that appear only in the `.pyx` (`cdef` variables, structs,
-enums, ctypedefs) are private to the module and are not documented.
+Python functions, classes, and data (module variables and class and instance attributes)
+come from the `.pyx`, even when the module has a `.pxd`. When a module has a `.pxd`, it is
+the module's C API: C declarations that appear only in the `.pyx` (`cdef` variables,
+structs, enums, ctypedefs) are private to the module and are not documented.
 
 `autocython` works like autodoc's `automodule`. Without options it renders only the
 module docstring; `:members:` adds the documented public members:
@@ -87,7 +90,8 @@ decisions.
 
 When a module assigns `__all__` once, to a literal list or tuple of strings, `:members:`
 renders only the Python-visible members it lists, as autodoc does: `def` and `cpdef`
-functions, classes, extension types, exceptions, and `cpdef enum`s. C-level
+functions, classes, extension types, exceptions, `cpdef enum`s, and Python module
+variables. C-level
 declarations (`cdef` functions and variables, structs, unions, `cdef enum`s, and
 ctypedefs) cannot be imported from Python, so `__all__` does not apply to them.
 
@@ -164,6 +168,44 @@ cdef struct Sample:
   docstring after the declaration.
 - Comments apply to module variables, structs, unions, enums, enum values, ctypedefs, and
   fields.
+
+### Python Data
+
+Python module variables, class attributes, and instance attributes are documented as in
+autodoc, by a `#:` comment or by a string right after the assignment:
+
+```cython
+#: Seconds to wait for a reply.
+DEFAULT_TIMEOUT: float = 30.0
+
+LEVELS = ("debug", "info", "error")
+"""Log levels, from the most to the least verbose."""
+
+class Options:
+    retries = 3  #: Attempts before giving up.
+
+    def __init__(self, name):
+        #: Name shown in log messages.
+        self.name: str = name
+```
+
+This renders `DEFAULT_TIMEOUT: float = 30.0`, `LEVELS = ("debug", "info", "error")`,
+`Options.retries = 3`, and `Options.name: str`. The source file is read, never imported:
+
+- The value is the right-hand side as written in the source. The annotation is the
+  variable's type.
+- A docstring right after the assignment wins over a `#:` comment. A trailing `#:` on
+  the last line of a multi-line assignment documents it too.
+- Instance attributes are the attributes that `__init__` assigns to its first argument.
+  Only documented ones are shown, as in autodoc; they are shown without a value.
+- A name bound more than once in the same scope is shown once, at its first binding,
+  without a value. A name bound by tuple unpacking (`a, b = 1, 2`) has no value.
+- Names bound by `import`, `def`, `class`, or `cdef` are not data, and `__all__` is never
+  documented.
+- An annotation without a value (`x: int`) is not documented: Cython drops it before the
+  extension can read it.
+- Undocumented, private, and special names follow the Member Selection rules, like
+  functions.
 
 ## C Types
 
@@ -454,10 +496,10 @@ See :cython:func:`package.geometry.distance`,
 | `cython:exc`                                                      | Exceptions                                             |
 | `cython:type`                                                     | Extension types, structs, unions, enums, and ctypedefs |
 | `cython:struct`, `cython:union`, `cython:enum`, `cython:ctypedef` | That C type only                                       |
-| `cython:field`                                                    | Fields                                                 |
+| `cython:field`                                                    | Fields and Python class and instance attributes        |
 | `cython:prop`                                                     | Properties                                             |
-| `cython:attr`                                                     | Fields and properties                                  |
-| `cython:data`                                                     | Module variables                                       |
+| `cython:attr`                                                     | Fields, Python attributes, and properties              |
+| `cython:data`                                                     | Module variables, `cdef` and Python                    |
 | `cython:enumerator`                                               | Enum values                                            |
 | `cython:obj`                                                      | Any of the above; no warning when unresolved           |
 
@@ -483,8 +525,8 @@ text needs it, use the single-object directives of the `cython` domain:
 | `cython:automethod`    | One method of an extension type or Python class                            |
 | `cython:autoclass`     | One extension type, Python class, or exception                             |
 | `cython:autoexception` | One exception class; the same options as `cython:autoclass`                |
-| `cython:autodata`      | One module variable, or one value of an anonymous enum                     |
-| `cython:autoattribute` | One field of a class, struct, or union, or one value of a named enum       |
+| `cython:autodata`      | One `cdef` or Python module variable, or one value of an anonymous enum    |
+| `cython:autoattribute` | One field or Python attribute of a class, struct, or union, or enum value  |
 | `cython:autoproperty`  | One property                                                               |
 | `cython:autotype`      | One struct, union, enum, or ctypedef, always with all its fields or values |
 
@@ -507,13 +549,13 @@ private, undocumented, or `extern`.
 `cython:autodata`, `cython:autoattribute`, and `cython:autotype` also accept autodoc's
 value options:
 
-- `:no-value:` shows an enum value without its value: `package.Unit.SECOND` instead of
-  `package.Unit.SECOND = 2`. On `cython:autotype` and `autocython` it applies to every
-  enum value rendered.
-- `:annotation: text` replaces the type and value of the documented variable, field, or
-  enum value with `text`: on `cdef public double ratio`, `:annotation: = 0.5` shows
-  `cdef public package.ratio = 0.5`.
-  An empty `:annotation:` shows neither. `cython:autotype` accepts the option and ignores
+- `:no-value:` shows an enum value or Python data without its value:
+  `package.Unit.SECOND` instead of `package.Unit.SECOND = 2`. On `cython:autotype` and
+  `autocython` it applies to every enum value and Python variable or attribute rendered.
+- `:annotation: text` replaces the type and value of the documented variable, field,
+  Python attribute, or enum value with `text`: on `cdef public double ratio`,
+  `:annotation: = 0.5` shows `cdef public package.ratio = 0.5`. An empty `:annotation:`
+  shows neither. `cython:autotype` accepts the option and ignores
   it, as autodoc's `autotype` does.
 - A `:meta hide-value:` line in a docstring or `#:` comment hides that value everywhere.
 

@@ -41,8 +41,9 @@ ambiguity instead of choosing one silently.
 
 When both files exist, the `.pxd` defines the Cython API. Matching declarations in the
 `.pyx` provide implementation docstrings and source locations. Python `def` functions,
-Python classes, and Python `def` methods, which a `.pxd` cannot declare, are taken from
-the `.pyx` and documented after the `.pxd` declarations. If only one file exists, that
+Python classes, Python `def` methods, and Python data (module variables and class and
+instance attributes), which a `.pxd` cannot declare, are taken from the `.pyx` and
+documented after the `.pxd` declarations. If only one file exists, that
 file is used. Imported modules are
 dependencies, not additional modules to document.
 
@@ -107,7 +108,8 @@ The supported keys are every key of autodoc's `autodoc_default_options` (`member
 Cython-only `extern-members`. A default applies only to directives that accept the
 option: `cython:automethod` and `cython:autofunction` take only `no-index` and
 `no-index-entry`; `autocython` does not take `class-doc-from`; only `autocython` takes
-`ignore-module-all` and `imported-members`; and `no-value` applies to `autocython`,
+`ignore-module-all` and `imported-members`; and `no-value`, which hides the values of
+enum values and Python variables and attributes, applies to `autocython`,
 `cython:autodata`, `cython:autoattribute`, and `cython:autotype`.
 An unknown key or a value that is not `True`, `None`, or a string in
 `cython_default_options` produces one warning at `conf.py` and is ignored.
@@ -159,6 +161,9 @@ Each defaults to `None`, which means the autodoc setting when autodoc is loaded 
 | `"signature"` (default) | With types                    | With types                               | None                           |
 | `"description"`         | Without types                 | With types                               | Added                          |
 | `"none"`                | Without types                 | Without types                            | None                           |
+
+With `"none"`, Python variables and attributes keep their value: `RATIO: float = 0.5` is
+shown as `RATIO = 0.5`.
 | `"both"`                | With types                    | With types                               | Added                          |
 
 Every written type is a hint: Python annotations and the Cython types of parameters and

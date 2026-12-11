@@ -31,7 +31,7 @@ reStructuredText and rendered after the module docstring.
 | `inherited-members` | Flag, comma-separated class names, or `None` | Off                                         | Also render the members each class inherits from its Cython bases; the members of named classes are left out | [Using autocython](using-autocython.md) |
 | `ignore-module-all` | Flag                                         | Off                                         | Ignore the module's literal `__all__`: Python-visible members it does not list are rendered too              | [Using autocython](using-autocython.md) |
 | `imported-members`  | Flag                                         | Off                                         | Also render names imported with `from m import X` or `from m cimport X` from project Cython modules          | [Using autocython](using-autocython.md) |
-| `no-value`          | Flag                                         | Off                                         | Render enum values without their value                                                                       | [Using autocython](using-autocython.md) |
+| `no-value`          | Flag                                         | Off                                         | Render enum values and Python variables and attributes without their value                                   | [Using autocython](using-autocython.md) |
 | `no-index`          | Flag                                         | Off                                         | Render without cross-reference targets or index entries                                                      | [Using autocython](using-autocython.md) |
 | `no-index-entry`    | Flag                                         | Off                                         | Render without index entries                                                                                 | [Using autocython](using-autocython.md) |
 | `noindex`           | Flag                                         | Off                                         | Alias of `no-index`                                                                                          | [Using autocython](using-autocython.md) |
@@ -68,16 +68,16 @@ belong to the `cython` domain, so they do not clash with autodoc's `autoclass`,
 `automethod`, and `autofunction`. Directive content is parsed as reStructuredText and
 rendered inside the documented object.
 
-| Directive              | Argument                                | Renders                                                          | Details                                 |
-| ---------------------- | --------------------------------------- | ---------------------------------------------------------------- | --------------------------------------- |
-| `cython:autoclass`     | Extension type or Python class          | The class; with `members`, also its members, nested inside it    | [Using autocython](using-autocython.md) |
-| `cython:automethod`    | Method of a class                       | One method (`cython:function` target)                            | [Using autocython](using-autocython.md) |
-| `cython:autofunction`  | Module-level function                   | One function (`cython:function` target)                          | [Using autocython](using-autocython.md) |
-| `cython:autodata`      | Module variable or anonymous-enum value | One variable (`cython:data`) or enum value (`cython:enumerator`) | [Using autocython](using-autocython.md) |
-| `cython:autoattribute` | Field or named-enum value               | One field (`cython:field`) or enum value (`cython:enumerator`)   | [Using autocython](using-autocython.md) |
-| `cython:autoproperty`  | Property of a class                     | One property (`cython:property` target)                          | [Using autocython](using-autocython.md) |
-| `cython:autoexception` | Exception class (Python or `cdef`)      | As `cython:autoclass`, as a `cython:exception` target            | [Using autocython](using-autocython.md) |
-| `cython:autotype`      | Struct, union, enum, or ctypedef        | The type with all its fields or enum values, nested inside it    | [Using autocython](using-autocython.md) |
+| Directive              | Argument                                                   | Renders                                                          | Details                                 |
+| ---------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------- |
+| `cython:autoclass`     | Extension type or Python class                             | The class; with `members`, also its members, nested inside it    | [Using autocython](using-autocython.md) |
+| `cython:automethod`    | Method of a class                                          | One method (`cython:function` target)                            | [Using autocython](using-autocython.md) |
+| `cython:autofunction`  | Module-level function                                      | One function (`cython:function` target)                          | [Using autocython](using-autocython.md) |
+| `cython:autodata`      | Module variable (`cdef` or Python) or anonymous-enum value | One variable (`cython:data`) or enum value (`cython:enumerator`) | [Using autocython](using-autocython.md) |
+| `cython:autoattribute` | Field, Python attribute, or named-enum value               | One field (`cython:field`) or enum value (`cython:enumerator`)   | [Using autocython](using-autocython.md) |
+| `cython:autoproperty`  | Property of a class                                        | One property (`cython:property` target)                          | [Using autocython](using-autocython.md) |
+| `cython:autoexception` | Exception class (Python or `cdef`)                         | As `cython:autoclass`, as a `cython:exception` target            | [Using autocython](using-autocython.md) |
+| `cython:autotype`      | Struct, union, enum, or ctypedef                           | The type with all its fields or enum values, nested inside it    | [Using autocython](using-autocython.md) |
 
 | Option              | Directives                                                   | Value                                | Default                      | Effect                                                                                               |
 | ------------------- | ------------------------------------------------------------ | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -96,7 +96,7 @@ rendered inside the documented object.
 | `show-inheritance`  | `cython:autoclass`, `cython:autoexception`                   | Flag                                 | Off                          | As for `autocython`                                                                                  |
 | `inherited-members` | `cython:autoclass`, `cython:autoexception`                   | As for `autocython`                  | Off                          | As for `autocython`, for the documented class                                                        |
 | `class-doc-from`    | `cython:autoclass`, `cython:autoexception`                   | `class`, `init`, or `both`           | `cython_class_content`       | Take the class docstring from the class, from `__init__`, or from both                               |
-| `no-value`          | `cython:autodata`, `cython:autoattribute`, `cython:autotype` | Flag                                 | Off                          | Render enum values without their value                                                               |
+| `no-value`          | `cython:autodata`, `cython:autoattribute`, `cython:autotype` | Flag                                 | Off                          | Render enum values and Python variables and attributes without their value                           |
 | `annotation`        | `cython:autodata`, `cython:autoattribute`, `cython:autotype` | Text or empty                        | None                         | Replace the target's type and value with the text; empty shows neither. `cython:autotype` ignores it |
 | `no-<option>`       | `cython:autoclass`, `cython:autoexception`                   | Flag                                 | Off                          | Cancel the default of the named option; also `no-class-doc-from`                                     |
 
@@ -146,9 +146,9 @@ written by hand with a fully qualified signature.
 | `cython:function`      | Cython function (also Python `def` functions and methods)                                                        | `cython:func`                      |
 | `cython:class`         | Python class                                                                                                     | `cython:class`                     |
 | `cython:type`          | Cython extension type                                                                                            | `cython:type`                      |
-| `cython:field`         | Cython field (of an extension type, struct, or union)                                                            | `cython:field`, `cython:attr`      |
+| `cython:field`         | Cython field (of an extension type, struct, or union), or Python class or instance attribute                     | `cython:field`, `cython:attr`      |
 | `cython:property`      | Cython property (of an extension type or Python class)                                                           | `cython:prop`, `cython:attr`       |
-| `cython:data`          | Cython module variable (`cdef` at module level)                                                                  | `cython:data`                      |
+| `cython:data`          | Cython or Python module variable                                                                                 | `cython:data`                      |
 | `cython:struct`        | C struct                                                                                                         | `cython:struct`, `cython:type`     |
 | `cython:union`         | C union                                                                                                          | `cython:union`, `cython:type`      |
 | `cython:enum`          | C enum (`cdef`, `cpdef`, or `ctypedef enum`)                                                                     | `cython:enum`, `cython:type`       |

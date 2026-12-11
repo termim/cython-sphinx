@@ -35,9 +35,11 @@ extension documents that declaration without importing `demo`.
 
 - Uses `.pxd` declarations as the API when matching `.pyx` implementations exist.
 - Documents Cython functions, extension types, fields, properties, module variables,
-  structs, unions, enums, ctypedefs, and Python functions, classes, and exceptions, with
-  stable cross-references and a Cython Module Index.
-- Reads `#:` doc comments for C declarations, which Cython keeps no docstrings for.
+  structs, unions, enums, ctypedefs, and Python functions, classes, exceptions, module
+  variables, and class and instance attributes, with stable cross-references and a
+  Cython Module Index.
+- Reads `#:` doc comments for C declarations, which Cython keeps no docstrings for, and
+  `#:` comments and docstrings after Python assignments, as autodoc does.
 - Documents one declaration at a time with `cython:autoclass`, `cython:autofunction`,
   `cython:autodata`, `cython:autotype`, and the other `cython:auto*` directives,
   alongside autodoc's directives; `cython:automodule` is an alias of `autocython`.
