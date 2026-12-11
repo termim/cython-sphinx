@@ -14,16 +14,22 @@ from typing import Any
 
 from Cython.Compiler import Main, Nodes, Options, Pipeline
 from Cython.Compiler.Nodes import (
+    CascadedAssignmentNode,
     CClassDefNode,
     CFuncDefNode,
     DefNode,
     FromImportStatNode,
+    ParallelAssignmentNode,
     PropertyNode,
     PyClassDefNode,
     SingleAssignmentNode,
 )
 from Cython.Compiler.Scanning import FileSourceDescriptor
 
+from cython_sphinx_plugin.cython_core.assignment_text import (
+    AssignmentTexts,
+    read_assignment_texts,
+)
 from cython_sphinx_plugin.cython_core.doc_comments import (
     DocComments,
     read_doc_comments,
@@ -40,6 +46,7 @@ from cython_sphinx_plugin.cython_core.model import (
     ParseDiagnostic,
     ParseStageMetadata,
 )
+from cython_sphinx_plugin.cython_core.python_data import PythonDataCollector
 from cython_sphinx_plugin.cython_core.signatures import format_parameters
 from cython_sphinx_plugin.services.source_resolver import ModuleSources
 
@@ -329,6 +336,7 @@ def _parse_file(
         module_docstring_line if module_docstring else "none",
     )
     comments = read_doc_comments(source_path)
+    texts = read_assignment_texts(source_path)
     module_all, all_diagnostic = _module_all(module_node, source_path, module_name)
     imports = _imported_names(
         module_node,
@@ -338,7 +346,9 @@ def _parse_file(
     if hasattr(module_node, "scope"):
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
-            _declarations_from_tree(module_node, source_path, module_name)
+            _declarations_from_tree(
+                module_node, source_path, module_name, texts=texts, comments=comments
+            )
         )
         declarations.extend(
             _c_declarations_from_scope(module_node.scope, source_path, module_name)
@@ -753,12 +763,28 @@ def _with_doc_comment(declaration: Declaration, comments: DocComments) -> Declar
     return replace(declaration, docstring=comment.text, docstring_line=comment.line)
 
 
+# Statements that bind Python names; their right-hand sides hold no declarations.
+_ASSIGNMENT_NODES = (SingleAssignmentNode, CascadedAssignmentNode, ParallelAssignmentNode)
+
+
 def _declarations_from_tree(
     module_node: Any,
     source_path: Path,
     module_name: str,
+    *,
+    texts: AssignmentTexts,
+    comments: DocComments,
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
+    collector = PythonDataCollector(
+        source_path,
+        module_name,
+        texts,
+        comments,
+        spell=_python_expression_spelling,
+        locate=_node_location,
+        children=_child_nodes,
+    )
     # Cython qualifies a class nested in a Python class by module only; Python's
     # __qualname__ (and so the documented name) also includes the enclosing class.
     python_classes: set[str] = set()
@@ -825,6 +851,7 @@ def _declarations_from_tree(
     def visit(node: Any, member_parent: str | None = None) -> None:
         current_parent = member_parent
         if isinstance(node, PyClassDefNode):
+            collector.exclude(member_parent, str(node.name))
             entry = getattr(node, "entry", None)
             position_path, line = _node_location(node)
             if position_path == source_path and line is not None:
@@ -865,6 +892,7 @@ def _declarations_from_tree(
                     line,
                 )
         elif isinstance(node, CClassDefNode):
+            collector.exclude(member_parent, str(node.class_name))
             entry = getattr(node, "entry", None)
             position_path, line = _node_location(node)
             if entry is not None and position_path == source_path and line is not None:
@@ -884,17 +912,30 @@ def _declarations_from_tree(
                 )
                 current_parent = qualified_name
         elif isinstance(node, _PROPERTY_NODES):
+            collector.exclude(member_parent, str(node.name))
             declaration = _extension_property(node, source_path, member_parent)
             if declaration is not None:
                 declarations.append(declaration)
             return
         elif isinstance(node, DefNode):
+            collector.exclude(member_parent, str(node.name))
+            if member_parent in python_classes and node.name == "__init__":
+                collector.instance_attributes(node, member_parent)
             declaration = python_def(node, member_parent)
             if declaration is not None:
                 declarations.append(declaration)
             return
+        elif isinstance(node, _ASSIGNMENT_NODES):
+            # A lambda on the right-hand side is not a documented ``def``.
+            collector.assignment(node, member_parent)
+            return
+        elif isinstance(node, FromImportStatNode):
+            for _, target in node.items:
+                collector.exclude(member_parent, str(getattr(target, "name", target)))
         elif isinstance(node, CFuncDefNode):
             entry = getattr(node, "entry", None)
+            if entry is not None:
+                collector.exclude(member_parent, str(entry.name).split("[", 1)[0])
             position_path, line = _node_location(node)
             if entry is not None and position_path == source_path and line is not None:
                 declarations.append(
@@ -914,6 +955,7 @@ def _declarations_from_tree(
             visit(child, current_parent)
 
     visit(module_node)
+    declarations.extend(collector.declarations())
     return declarations
 
 
@@ -1870,11 +1912,13 @@ def _merge_implementation_declarations(
 def _kept_from_implementation(declaration: Declaration) -> bool:
     """Return whether a .pyx-only declaration is kept when a .pxd exists.
 
-    A .pxd cannot declare Python `def` functions and classes, so those are kept;
+    A .pxd cannot declare Python data, `def` functions and classes, so those are kept;
     .pyx-only C-level declarations are private to the implementation.
     """
-    return declaration.kind in {"python_class", "exception", "property"} or (
-        declaration.kind == "function" and declaration.signature_key == ("python",)
+    if declaration.kind in {"python_class", "exception", "property"}:
+        return True
+    return declaration.kind in {"function", "variable", "field"} and (
+        declaration.signature_key == ("python",)
     )
 
 

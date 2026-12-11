@@ -26,11 +26,16 @@ _CLOSING = frozenset({")", "]", "}"})
 
 @dataclass(frozen=True)
 class AssignmentText:
-    """The right-hand side and following docstring of one assignment statement."""
+    """The right-hand side and following docstring of one assignment statement.
+
+    ``end_line`` is the statement's last line, where a trailing ``#:`` comment
+    documents a statement that spans several lines.
+    """
 
     value: str | None
     docstring: str | None
     docstring_line: int | None
+    end_line: int
 
 
 @dataclass(frozen=True)
@@ -116,7 +121,7 @@ def _assignment_text(
     if value_tokens and not any(_is_unpacking(target) for target in targets):
         value = _spell(value_tokens, lines)
     docstring, docstring_line = _docstring_after(logical_line, following)
-    return AssignmentText(value, docstring, docstring_line)
+    return AssignmentText(value, docstring, docstring_line, logical_line.newline_row)
 
 
 def _is_op(token: tokenize.TokenInfo, string: str) -> bool:

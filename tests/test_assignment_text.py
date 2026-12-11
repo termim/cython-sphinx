@@ -70,6 +70,13 @@ def test_multiline_value_is_normalized(tmp_path: Path, source: str, value: str) 
     assert _value(tmp_path, source) == value
 
 
+def test_end_line_is_the_last_line_of_the_statement(tmp_path: Path) -> None:
+    texts = _texts(tmp_path, "M = [\n    1,\n]  #: M\nX = 1\n")
+
+    assert texts.for_statement(1).end_line == 3
+    assert texts.for_statement(4).end_line == 4
+
+
 def test_backslash_continuation(tmp_path: Path) -> None:
     assert _value(tmp_path, "V = 1 + \\\n    2\n") == "1 + 2"
 

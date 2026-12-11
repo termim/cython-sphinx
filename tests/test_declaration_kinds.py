@@ -49,11 +49,13 @@ def test_module_cdef_variable_is_a_variable(document_module, suffix: str) -> Non
     assert ratio.line == 2
 
 
-def test_python_global_is_not_a_declaration(document_module) -> None:
+def test_python_global_is_a_python_variable(document_module) -> None:
     result = _document(document_module, {"mod.pyx": "x = 5\ncdef int counter\n"})
 
-    assert "mod.x" not in _by_name(result)
-    assert "mod.counter" in _by_name(result)
+    declarations = _by_name(result)
+    x = declarations["mod.x"]
+    assert (x.kind, x.signature, x.signature_key) == ("variable", "x = 5", ("python",))
+    assert declarations["mod.counter"].signature.startswith("cdef int")
 
 
 def test_extern_variable_has_extern_visibility(document_module) -> None:

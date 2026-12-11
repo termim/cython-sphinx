@@ -82,7 +82,7 @@ class Declaration:
 
     ``parameters`` and ``return_type`` exist for functions; ``untyped_signature`` is
     ``signature`` without types (functions, variables, fields, properties); ``value``
-    is an enumerator's value.
+    is the value text of an enumerator, or of a Python variable or class attribute.
     """
 
     qualified_name: str
@@ -96,8 +96,8 @@ class Declaration:
     member_parent: str | None = None
     signature_key: tuple[str, ...] = field(default=(), repr=False)
     bases: tuple[ClassBase, ...] = ()
-    # The 1-based line of the first docstring line when it differs from ``line``;
-    # only ``#:`` doc comments set it.
+    # The 1-based line of the first docstring line when it differs from ``line``: a
+    # ``#:`` doc comment, or the docstring that follows a Python assignment.
     docstring_line: int | None = field(default=None, repr=False)
     parameters: tuple[Parameter, ...] | None = field(default=None, repr=False)
     return_type: str | None = field(default=None, repr=False)
