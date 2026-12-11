@@ -259,6 +259,37 @@ docstring right after the assignment. Values are shown as written in the source.
 The variables and attributes link like any other declaration:
 :cython:data:`settings.DEFAULT_TIMEOUT`, :cython:attr:`settings.Options.retries`.
 
+Method Kinds and Decorators
+---------------------------
+
+The ``plugins`` module has static, class and abstract methods, a final class, a final
+``cdef`` method, and a decorator:
+
+.. literalinclude:: example/plugins.pyx
+   :language: cython
+
+Signatures show the kind of each method, as the Python domain does. Methods keep their
+``self`` or ``cls`` parameter, which for ``cdef`` and ``cpdef`` methods shows its type.
+``register`` is documented as a decorator with ``cython:autodecorator``:
+
+.. code-block:: rst
+
+   .. cython:automodule:: plugins
+      :members:
+      :member-order: bysource
+      :exclude-members: register
+
+   .. cython:autodecorator:: plugins.register
+
+.. cython:automodule:: plugins
+   :members:
+   :member-order: bysource
+   :exclude-members: register
+
+.. cython:autodecorator:: plugins.register
+
+Link to a decorator with ``:cython:deco:``: :cython:deco:`plugins.register`.
+
 Summary Tables
 --------------
 

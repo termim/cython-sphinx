@@ -148,6 +148,31 @@ EXPECTED_SETTINGS_SIGNATURES = (
     "settings.Options.retries = 3",
     "settings.Options.name: str",
 )
+# Method kinds and a decorator; ``register`` is documented as a decorator only.
+EXPECTED_PLUGINS_OBJECTS = {
+    "plugins": "cython:module",
+    "plugins.register": "cython:decorator",
+    "plugins.Plugin": "cython:class",
+    "plugins.Plugin.run": "cython:function",
+    "plugins.Plugin.create": "cython:function",
+    "plugins.Plugin.describe": "cython:function",
+    "plugins.Upper": "cython:class",
+    "plugins.Upper.run": "cython:function",
+    "plugins.Counter": "cython:type",
+    "plugins.Counter.add": "cython:function",
+}
+# Signature prefixes: Cython spells the rest of ``cdef`` signatures.
+EXPECTED_PLUGINS_SIGNATURES = (
+    "@plugins.register",
+    "class plugins.Plugin",
+    "abstractmethod def plugins.Plugin.run(self, data)",
+    "classmethod def plugins.Plugin.create(cls)",
+    "static def plugins.Plugin.describe()",
+    "final class plugins.Upper",
+    "def plugins.Upper.run(self, data)",
+    "cdef class plugins.Counter",
+    "final cdef long plugins.Counter.add(",
+)
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
@@ -279,6 +304,14 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     assert settings_objects == EXPECTED_SETTINGS_OBJECTS, settings_objects
     assert "settings._CACHE" not in inventory, inventory
     assert "settings.Options.scratch" not in inventory, inventory
+    plugins_objects = {
+        name: role
+        for name, role in cython_objects.items()
+        if name == "plugins" or name.startswith("plugins.")
+    }
+    assert plugins_objects == EXPECTED_PLUGINS_OBJECTS, plugins_objects
+    assert "plugins._REGISTRY" not in inventory, inventory
+    assert "plugins.Counter.total" not in inventory, inventory
     for stub in ("catalog", "catalog.Item", "catalog.lookup", "catalog.CatalogError"):
         assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
         assert (output / "generated" / f"{stub}.html").is_file(), stub
@@ -318,6 +351,11 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         and (" = " in signature or signature.endswith(": str"))
     ]
     assert settings_signatures == list(EXPECTED_SETTINGS_SIGNATURES), settings_signatures
+    plugins_signatures = [signature for signature in signatures if "plugins." in signature]
+    assert len(plugins_signatures) == len(EXPECTED_PLUGINS_SIGNATURES), plugins_signatures
+    for prefix in EXPECTED_PLUGINS_SIGNATURES:
+        matches = [s for s in plugins_signatures if s.startswith(prefix)]
+        assert len(matches) == 1, (prefix, plugins_signatures)
     missing = {
         "function",
         "type",

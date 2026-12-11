@@ -151,6 +151,7 @@ def test_sdist_from_tracked_files_ships_docs_example_and_skips_repo_files(
         "docs/example/catalog.pyx",
         "docs/example/geometry.pxd",
         "docs/example/geometry.pyx",
+        "docs/example/plugins.pyx",
         "docs/example/records.pxd",
         "docs/example/records.pyx",
         "docs/example/settings.pyx",
