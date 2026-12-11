@@ -233,6 +233,32 @@ its docstring. The signature shows the constructor parameters of the inherited
 These targets work with the same roles as the ``autocython`` output: the source of
 :cython:func:`shapes.Circle.area` is ``:cython:func:`shapes.Circle.area```.
 
+Python Data
+-----------
+
+Another module, ``settings``, holds plain Python data: module variables, an enum, and a
+class with a class attribute and an instance attribute.
+
+.. literalinclude:: example/settings.pyx
+   :language: cython
+
+As in autodoc, a variable or attribute is documented by a ``#:`` comment or by a
+docstring right after the assignment. Values are shown as written in the source.
+``_CACHE`` is private, and ``scratch`` has no comment, so neither is rendered:
+
+.. code-block:: rst
+
+   .. cython:automodule:: settings
+      :members:
+      :member-order: bysource
+
+.. cython:automodule:: settings
+   :members:
+   :member-order: bysource
+
+The variables and attributes link like any other declaration:
+:cython:data:`settings.DEFAULT_TIMEOUT`, :cython:attr:`settings.Options.retries`.
+
 Summary Tables
 --------------
 

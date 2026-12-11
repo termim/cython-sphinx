@@ -127,6 +127,27 @@ EXPECTED_API_SIGNATURES = (
     "def api.describe(Point point) -> str",
     "cdef int api.calls",
 )
+# Python data of the settings example; ``Options.__init__`` is a special member.
+EXPECTED_SETTINGS_OBJECTS = {
+    "settings": "cython:module",
+    "settings.DEFAULT_TIMEOUT": "cython:data",
+    "settings.LEVELS": "cython:data",
+    "settings.Mode": "cython:class",
+    "settings.Mode.FAST": "cython:field",
+    "settings.Mode.SAFE": "cython:field",
+    "settings.Options": "cython:class",
+    "settings.Options.retries": "cython:field",
+    "settings.Options.name": "cython:field",
+}
+# Values are rendered as written in the source.
+EXPECTED_SETTINGS_SIGNATURES = (
+    "settings.DEFAULT_TIMEOUT: float = 30.0",
+    'settings.LEVELS = ("debug", "info", "error")',
+    "settings.Mode.FAST = 1",
+    "settings.Mode.SAFE = 2",
+    "settings.Options.retries = 3",
+    "settings.Options.name: str",
+)
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
@@ -250,6 +271,14 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         if name == "catalog" or name.startswith("catalog.")
     }
     assert catalog_objects == EXPECTED_CATALOG_OBJECTS, catalog_objects
+    settings_objects = {
+        name: role
+        for name, role in cython_objects.items()
+        if name == "settings" or name.startswith("settings.")
+    }
+    assert settings_objects == EXPECTED_SETTINGS_OBJECTS, settings_objects
+    assert "settings._CACHE" not in inventory, inventory
+    assert "settings.Options.scratch" not in inventory, inventory
     for stub in ("catalog", "catalog.Item", "catalog.lookup", "catalog.CatalogError"):
         assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
         assert (output / "generated" / f"{stub}.html").is_file(), stub
@@ -282,6 +311,13 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
             None,
         )
         assert position is not None, (prefix, api_signatures)
+    settings_signatures = [
+        signature
+        for signature in signatures
+        if signature.startswith("settings.")
+        and (" = " in signature or signature.endswith(": str"))
+    ]
+    assert settings_signatures == list(EXPECTED_SETTINGS_SIGNATURES), settings_signatures
     missing = {
         "function",
         "type",
