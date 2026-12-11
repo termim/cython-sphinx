@@ -23,10 +23,10 @@ compiling the documented modules. See `.ai-factory/DESCRIPTION.md` for details.
 src/
 └── cython_sphinx_plugin/
     ├── __init__.py    # Re-exports setup() as the Sphinx extension entry point
-    ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), signature text (signatures.py), frozen records (model.py); no Sphinx imports
+    ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), assignment values and docstrings (assignment_text.py), Python data (python_data.py), signature text (signatures.py), frozen records (model.py); no Sphinx imports
     ├── services/      # Source resolution, member selection (__all__, imported members), inheritance, class content, type hints, default options, autosummary lookup and member lists; no Sphinx imports
     └── sphinx/        # setup(), config values, events, autocython directives, rendering, type hint fields, cython domain, cython:autosummary table and stub generation (templates/cython_autosummary/)
-tests/                 # Parser, signatures, module names, doc comments, declaration kinds, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events, directive and module options, class structure, module and kind directives, current module and cython:obj, autosummary service, table and stub generation, Sphinx integration, package-build, publish-workflow tests
+tests/                 # Parser, signatures, module names, doc comments, assignment texts, Python data and its rendering, declaration kinds, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events, directive and module options, class structure, module and kind directives, current module and cython:obj, autosummary service, table and stub generation, Sphinx integration, package-build, publish-workflow tests
 docs/                  # MyST user guides, example.rst + example/ live autocython and autosummary sample (docs/_build/ and docs/generated/ are generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
@@ -58,6 +58,8 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | `src/cython_sphinx_plugin/services/source_resolver.py`              | Cython module source lookup                                                   |
 | `src/cython_sphinx_plugin/cython_core/parser.py`                    | Cython compiler adapter                                                       |
 | `src/cython_sphinx_plugin/cython_core/doc_comments.py`              | Read `#:` doc comments for C declarations                                     |
+| `src/cython_sphinx_plugin/cython_core/assignment_text.py`           | Read assignment values and the docstrings after them                          |
+| `src/cython_sphinx_plugin/cython_core/python_data.py`               | Python module variables, class and instance attributes                        |
 | `src/cython_sphinx_plugin/cython_core/model.py`                     | Declaration and diagnostic records                                            |
 | `tests/conftest.py`, `tests/support.py`                             | Isolated project fixtures and subprocess Sphinx builds                        |
 
