@@ -129,10 +129,19 @@ def _is_op(token: tokenize.TokenInfo, string: str) -> bool:
 
 
 def _top_level_equals(tokens: tuple[tokenize.TokenInfo, ...]) -> list[int]:
-    """Return the indexes of ``=`` tokens outside brackets."""
+    """Return the indexes of ``=`` tokens outside brackets and before any ``lambda``.
+
+    A ``lambda`` can only be part of the value, and the ``=`` of its default parameters
+    is not an assignment.
+    """
     depth = 0
     found: list[int] = []
     for index, token in enumerate(tokens):
+        if depth == 0 and token.type == tokenize.NAME and token.string == "lambda":
+            logger.debug(
+                "Assignment value at line %d starts before a lambda", token.start[0]
+            )
+            break
         if token.type != tokenize.OP:
             continue
         if token.string in _OPENING:

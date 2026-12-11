@@ -145,6 +145,16 @@ def test_no_value_hides_python_values(make_sphinx_project) -> None:
     assert not any(" = " in signature for signature in signatures)
 
 
+def test_lambda_value_keeps_its_defaults(make_sphinx_project) -> None:
+    files = {"lam.pyx": "F = lambda x=1, *, k=2: x  #: A lambda.\n"}
+    page = "API\n===\n\n.. autocython:: lam\n   :members:\n"
+
+    _, page_html, _ = _build(make_sphinx_project, page, files=files)
+
+    assert cython_signatures(page_html) == ["lam.F = lambda x=1, *, k=2: x"]
+    assert "A lambda." in _text(page_html)
+
+
 def test_meta_hide_value(make_sphinx_project) -> None:
     files = {"hv.pyx": 'SECRET = "x"\n"""Hidden.\n\n:meta hide-value:\n"""\n'}
     page = "API\n===\n\n.. autocython:: hv\n   :members:\n"

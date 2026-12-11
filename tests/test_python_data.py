@@ -109,6 +109,17 @@ def test_names_bound_otherwise_are_not_data(parse_module) -> None:
     assert not any(name.startswith("mod.__") for name in data_names), data_names
 
 
+def test_lambda_with_defaults_keeps_its_value(parse_module) -> None:
+    declarations = _declarations(parse_module, "F = lambda x=1, *, k=2: x  #: F doc\n")
+
+    f = declarations["mod.F"]
+    assert (f.signature, f.value, f.docstring) == (
+        "F = lambda x=1, *, k=2: x",
+        "lambda x=1, *, k=2: x",
+        "F doc",
+    )
+
+
 def test_dunder_and_private_variables_are_recorded(parse_module) -> None:
     declarations = _declarations(parse_module, '__version__ = "1.0"\n_x = 1\n')
 

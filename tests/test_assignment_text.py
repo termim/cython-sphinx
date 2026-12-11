@@ -53,6 +53,22 @@ def test_cascaded_targets_share_the_value(tmp_path: Path) -> None:
     assert _value(tmp_path, "a = b = 3\n") == "3"
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("F = lambda x=1: x\n", "lambda x=1: x"),
+        ("G = lambda *, k=2: k\n", "lambda *, k=2: k"),
+        ("H = I = lambda a, b=(1, 2), *c, d=3: a\n", "lambda a, b=(1, 2), *c, d=3: a"),
+        ("J = 1 if K else 2\n", "1 if K else 2"),
+        ("KEY = sorted(items, key=lambda i=0: i)\n", "sorted(items, key=lambda i=0: i)"),
+    ],
+)
+def test_equals_and_commas_inside_the_value_stay_in_the_value(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    assert _value(tmp_path, source) == expected
+
+
 @pytest.mark.parametrize("source", ["c, d = 4, 5\n", "[e, f] = g\n", "*h, i = j\n"])
 def test_tuple_targets_have_no_value(tmp_path: Path, source: str) -> None:
     assert _value(tmp_path, source) is None
