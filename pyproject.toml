@@ -32,6 +32,7 @@ dev = [
     "myst-parser>=4",
     "packaging>=24",
     "pytest>=8.3",
+    "pytest-cov>=7",
     "pytest-xdist>=3.6",
     "PyYAML>=6",
     "setuptools>=77",
@@ -54,3 +55,8 @@ version_scheme = "post-release"
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 addopts = "-ra --import-mode=importlib"
+
+[tool.coverage.run]
+source = ["cython_sphinx_plugin"]
+# The tests run Sphinx builds as subprocesses; measure them too.
+patch = ["subprocess"]

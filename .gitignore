@@ -11,3 +11,7 @@ docs/_build/
 .ai-factory
 .mcp.json
 docs/generated/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/

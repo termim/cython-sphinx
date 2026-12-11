@@ -54,8 +54,8 @@ test: ## Run the test suite in parallel (pytest-xdist, one test file per worker)
 	$(PY) -m pytest -n auto --dist loadfile
 
 .PHONY: test-cover
-test-cover: ## Run tests with coverage (needs pytest-cov)
-	$(PY) -m pytest --cov=$(PACKAGE) --cov-report=term-missing --cov-report=xml
+test-cover: ## Run tests in parallel with coverage, Sphinx subprocesses included
+	$(PY) -m pytest -n auto --dist loadfile --cov=$(PACKAGE) --cov-report=term-missing --cov-report=xml
 
 ##@ Documentation
 

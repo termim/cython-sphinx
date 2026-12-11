@@ -36,27 +36,32 @@ for a test that explicitly asserts the expected missing-cimport warning. It also
 serial and two-worker builds to verify equivalent targets and cross-references while
 exercising the extension's parallel-read support.
 
-To collect coverage the way CI does:
+To collect coverage the way CI does (`pytest-cov` is a dev dependency):
 
 ```bash
-python -m pip install pytest-cov
 .venv/bin/python -P -m pytest --cov=cython_sphinx_plugin --cov-report=term-missing
 ```
+
+Most of the `sphinx/` layer runs inside the Sphinx builds the tests start as
+subprocesses. `[tool.coverage.run]` in `pyproject.toml` sets `patch = ["subprocess"]`,
+so coverage measures those processes too and merges their data; without it the layer
+appears mostly unmeasured. `make test-cover` runs the suite in parallel with coverage and
+writes `coverage.xml`.
 
 ## Make Shortcuts
 
 The root `Makefile` wraps these commands. It uses `.venv/bin/python` when that interpreter
 exists:
 
-| Command                         | Runs                                          |
-| ------------------------------- | --------------------------------------------- |
-| `make install`                  | Editable install with dev dependencies        |
-| `make version`                  | Git-derived and installed package versions    |
-| `make test` / `make test-cover` | Test suite in parallel / serial with coverage |
-| `make docs`                     | Sphinx HTML build with `-W`                   |
-| `make build`                    | Wheel and sdist into `dist/`                  |
-| `make audit`                    | `pip-audit` and Bandit, as in `security.yml`  |
-| `make ci`                       | `test`, `build`, and `docs`                   |
+| Command                         | Runs                                         |
+| ------------------------------- | -------------------------------------------- |
+| `make install`                  | Editable install with dev dependencies       |
+| `make version`                  | Git-derived and installed package versions   |
+| `make test` / `make test-cover` | Test suite in parallel / with coverage       |
+| `make docs`                     | Sphinx HTML build with `-W`                  |
+| `make build`                    | Wheel and sdist into `dist/`                 |
+| `make audit`                    | `pip-audit` and Bandit, as in `security.yml` |
+| `make ci`                       | `test`, `build`, and `docs`                  |
 
 Run `make help` to list every target.
 
