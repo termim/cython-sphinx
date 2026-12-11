@@ -742,6 +742,8 @@ def _c_declaration(
     )
 
 
+# Kinds of C declarations documented by a ``#:`` comment on their line. Python data
+# reads its comments and docstrings in ``python_data``.
 _DOC_COMMENT_KINDS = frozenset(
     {"variable", "struct", "union", "enum", "enumerator", "ctypedef", "field"}
 )

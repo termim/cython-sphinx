@@ -376,8 +376,15 @@ class CythonModuleIndex(Index):
 
 # Object types whose signature may carry constructor parameters.
 _CLASS_TYPES = frozenset({"class", "type", "exception"})
-# The separator after the name in signatures such as ``property x: int``, ``RED = 1``.
-NAME_SEPARATORS: dict[str, str] = {"field": ":", "property": ":", "enumerator": "="}
+# The separators that may follow the name in signatures such as ``property x: int``,
+# ``RED = 1`` and Python data ``X: int = 1``. The spaces of the data and field separators
+# keep C++ ``::`` type names whole.
+NAME_SEPARATORS: dict[str, tuple[str, ...]] = {
+    "data": (": ", " = "),
+    "field": (": ", " = "),
+    "property": (":",),
+    "enumerator": ("=",),
+}
 # The role of the Bases line; an undocumented base is not a broken reference.
 _BASE_ROLE = "base"
 # Any object type, like ``py:obj``; a missing target is plain text without a warning.
@@ -822,6 +829,23 @@ def filter_meta_fields(
                 node.remove(field)
 
 
+def split_name_part(signature: str, object_type: str) -> tuple[str, str]:
+    """Split a signature at the earliest separator after the name.
+
+    Returns ``(head, rest)``; ``rest`` starts with the separator, or is empty.
+    """
+    separators = NAME_SEPARATORS.get(object_type, ())
+    found = [
+        index
+        for index in (signature.find(separator) for separator in separators)
+        if index >= 0
+    ]
+    if not found:
+        return signature, ""
+    index = min(found)
+    return signature[:index], signature[index:]
+
+
 def _qualified_name(signature: str, object_type: str) -> str:
     logger.debug("Extracting Cython %s name from signature %r", object_type, signature)
     prefix = signature
@@ -832,9 +856,12 @@ def _qualified_name(signature: str, object_type: str) -> str:
     elif object_type in _CLASS_TYPES:
         prefix = signature.split("(", maxsplit=1)[0]
     elif object_type in NAME_SEPARATORS:
-        separator = NAME_SEPARATORS[object_type]
-        logger.debug("Cython %s name ends at %r", object_type, separator)
-        prefix = signature.split(separator, maxsplit=1)[0]
+        logger.debug(
+            "Cython %s name ends at the first of %r",
+            object_type,
+            NAME_SEPARATORS[object_type],
+        )
+        prefix = split_name_part(signature, object_type)[0]
 
     parts = prefix.split()
     if not parts:
@@ -857,7 +884,7 @@ def _signature_with_display_name(
     if object_type == "function" or object_type in _CLASS_TYPES:
         header = signature.partition("(")[0]
     elif object_type in NAME_SEPARATORS:
-        header = signature.partition(NAME_SEPARATORS[object_type])[0]
+        header = split_name_part(signature, object_type)[0]
     else:
         header = signature
 

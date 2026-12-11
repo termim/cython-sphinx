@@ -32,7 +32,7 @@ from cython_sphinx_plugin.services.inheritance import (
     short_name,
 )
 from cython_sphinx_plugin.services.type_hints import declaration_type_hints
-from cython_sphinx_plugin.sphinx.domains import NAME_SEPARATORS
+from cython_sphinx_plugin.sphinx.domains import split_name_part
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     event_what,
@@ -250,10 +250,11 @@ class DeclarationRenderer:
 
         ``description`` and ``none`` drop the types of functions; only ``none`` drops
         those of variables, fields and properties. An ``:annotation:`` of the target
-        replaces its type and value; ``no-value`` and ``:meta hide-value:`` drop an
-        enumerator's value. The target keeps the typed form.
+        replaces its type and value; ``no-value`` and ``:meta hide-value:`` drop the value
+        of an enumerator or Python data. The target keeps the typed form.
         """
         name = declaration.qualified_name
+        hide = self._rendering.no_value or hides_value(declaration)
         annotated = (
             self._rendering.annotation is not None
             and name == self._rendering.content_target
@@ -262,10 +263,9 @@ class DeclarationRenderer:
         if annotated:
             annotation = self._rendering.annotation or None
             logger.debug("Annotation of %s: %r", name, annotation)
-            if declaration.kind == "enumerator":
-                return _without_value(own_signature, declaration), annotation
-            return _untyped(declaration, own_signature), annotation
-        if self._rendering.no_value or hides_value(declaration):
+            untyped_signature = _untyped(declaration, own_signature)
+            return _without_value(untyped_signature, declaration), annotation
+        if hide:
             if declaration.value is not None:
                 logger.debug(
                     "Value of %s hidden (%s)",
@@ -282,7 +282,10 @@ class DeclarationRenderer:
         )
         if not strip:
             return own_signature, None
-        return _untyped(declaration, own_signature), None
+        untyped_signature = _untyped(declaration, own_signature)
+        if hide:
+            untyped_signature = _without_value(untyped_signature, declaration)
+        return untyped_signature, None
 
     def _type_hints(self, declaration: Declaration) -> str | None:
         """Return the JSON type hints for the description fields, if they are shown."""
@@ -518,7 +521,7 @@ def _untyped(declaration: Declaration, own_signature: str) -> str:
 
 
 def _without_value(signature: str, declaration: Declaration) -> str:
-    """Drop an enumerator's `` = value`` suffix from its signature."""
+    """Drop the `` = value`` suffix of an enumerator, or a Python variable or attribute."""
     suffix = f" = {declaration.value}"
     if declaration.value is None or not signature.endswith(suffix):
         return signature
@@ -567,9 +570,11 @@ def _qualified_signature(declaration: Declaration) -> str:
         prefix = head[: -len(name)]
         return f"{prefix}{declaration.qualified_name}({arguments}"
 
-    # The object type of these kinds has the same name as the kind.
-    separator = NAME_SEPARATORS.get(declaration.kind)
-    head, found, tail = signature.partition(separator) if separator else (signature, "", "")
+    # Separators belong to the object type, which may differ from the kind: a
+    # ``variable`` is documented as ``data``.
+    head, rest = split_name_part(
+        signature, KIND_DIRECTIVES.get(declaration.kind, declaration.kind)
+    )
     name_part = head.rstrip()
     if not name_part.split():
         raise ValueError(f"{declaration.kind} signature has no name.")
@@ -579,7 +584,7 @@ def _qualified_signature(declaration: Declaration) -> str:
         if len(parts) == 1
         else f"{parts[0]} {declaration.qualified_name}"
     )
-    return f"{qualified}{head[len(name_part):]}{found}{tail}"
+    return f"{qualified}{head[len(name_part):]}{rest}"
 
 
 def parse_rst_into(

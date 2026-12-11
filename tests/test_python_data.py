@@ -285,3 +285,107 @@ def test_python_data_logs(parse_module, caplog: pytest.LogCaptureFixture) -> Non
         "Skipped undocumented instance attribute mod.P.hidden" in message
         for message in messages
     )
+
+
+# --- Selection, ordering, and inheritance in the documentation service ---------
+
+
+def _document(document_module, source: str, **option_values):
+    from cython_sphinx_plugin.services.cython_documentation_service import MemberOptions
+
+    return document_module(
+        {"mod.pyx": source}, module_name="mod", options=MemberOptions(**option_values)
+    )
+
+
+def _shown(result) -> list[str]:
+    return [item.qualified_name.removeprefix("mod.") for item in result.declarations]
+
+
+def _reasons(result) -> dict[str, str | None]:
+    return {
+        entry.declaration.qualified_name.removeprefix("mod."): entry.skip_reason
+        for entry in result.entries
+    }
+
+
+def test_undocumented_data_needs_undoc_members(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    source = 'X = 1  #: X\nY = 2\nclass P:\n    """P."""\n    k = 3  #: k\n    j = 4\n'
+
+    documented = _document(document_module, source, members=ALL)
+    assert set(_shown(documented)) == {"X", "P", "P.k"}
+    every = _document(document_module, source, members=ALL, undoc_members=True)
+    assert set(_shown(every)) == {"X", "Y", "P", "P.k", "P.j"}
+
+
+def test_private_and_special_data_follow_the_options(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    source = '_x = 1  #: x\n__version__ = "1"  #: v\n'
+
+    assert _shown(_document(document_module, source, members=ALL)) == []
+    private = _document(document_module, source, members=ALL, private_members=ALL)
+    assert _shown(private) == ["_x"]
+    special = _document(document_module, source, members=ALL, special_members=ALL)
+    assert _shown(special) == ["__version__"]
+
+
+def test_all_selects_python_variables_only(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    result = _document(
+        document_module,
+        '__all__ = ["X"]\nX = 1  #: X\nY = 2  #: Y\ncdef int counter  #: c\n',
+        members=ALL,
+    )
+
+    assert set(_shown(result)) == {"X", "counter"}
+    assert _reasons(result)["Y"] == "not-in-all"
+
+
+def test_exclude_members_applies(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    result = _document(
+        document_module,
+        "X = 1  #: X\nY = 2  #: Y\n",
+        members=ALL,
+        exclude_members=frozenset({"X"}),
+    )
+
+    assert _shown(result) == ["Y"]
+
+
+def test_groupwise_order(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    result = _document(
+        document_module,
+        'X = 1  #: X\ndef f():\n    """f"""\nclass P:\n    """P"""\n    k = 1  #: k\n'
+        '    def m(self):\n        """m"""\n',
+        members=ALL,
+        member_order="groupwise",
+    )
+
+    assert _shown(result) == ["P", "P.m", "P.k", "f", "X"]
+
+
+def test_inherited_python_class_attributes(document_module) -> None:
+    from cython_sphinx_plugin.services.cython_documentation_service import ALL
+
+    result = _document(
+        document_module,
+        'class A:\n    """A"""\n    k = 1  #: k\nclass B(A):\n    """B"""\n',
+        members=ALL,
+        undoc_members=True,
+        member_order="bysource",
+        inherited_members=frozenset({"object"}),
+    )
+
+    inherited = next(
+        entry for entry in result.entries if entry.declaration.qualified_name == "mod.B.k"
+    )
+    assert inherited.inherited_from == "mod.A"
+    assert inherited.declaration.member_parent == "mod.B"

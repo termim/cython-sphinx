@@ -73,12 +73,17 @@ _PYTHON_FUNCTION_PREFIXES = ("def ", "async def ", "cpdef ")
 
 
 def is_python_visible(declaration: Declaration) -> bool:
-    """Return whether Python code can import the declaration, so ``__all__`` applies to it."""
+    """Return whether Python code can import the declaration, so ``__all__`` applies to it.
+
+    Python variables are importable; ``cdef`` variables are not.
+    """
     signature = declaration.signature or ""
     if is_class(declaration):
         return True
     if declaration.kind == "function":
         return signature.startswith(_PYTHON_FUNCTION_PREFIXES)
+    if declaration.kind == "variable":
+        return declaration.signature_key == ("python",)
     return declaration.kind == "enum" and signature.startswith("cpdef ")
 
 
