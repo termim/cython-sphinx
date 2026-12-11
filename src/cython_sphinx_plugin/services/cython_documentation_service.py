@@ -40,7 +40,15 @@ from cython_sphinx_plugin.services.source_resolver import (
 )
 
 ObjectKind = Literal[
-    "class", "method", "function", "data", "attribute", "property", "exception", "type"
+    "class",
+    "method",
+    "function",
+    "decorator",
+    "data",
+    "attribute",
+    "property",
+    "exception",
+    "type",
 ]
 MemberOrder = Literal["alphabetical", "bysource", "groupwise"]
 SkipReason = Literal[
@@ -55,6 +63,7 @@ _OBJECT_COMPONENTS: dict[str, int] = {
     "class": 1,
     "method": 2,
     "function": 1,
+    "decorator": 1,
     "data": 1,
     "attribute": 2,
     "property": 2,
@@ -1047,6 +1056,13 @@ def _has_object_kind(declaration: Declaration, object_kind: ObjectKind) -> bool:
     if declaration.kind == "enumerator":
         # A value of a named enum is an attribute of it; an anonymous one is data.
         return object_kind == ("attribute" if has_parent else "data")
+    if object_kind == "decorator":
+        # Only a Python-visible module function (``def``, ``cpdef``) can decorate.
+        return (
+            declaration.kind == "function"
+            and not has_parent
+            and is_python_visible(declaration)
+        )
     if declaration.kind == "function":
         return object_kind in ("function", "method") and has_parent == (
             object_kind == "method"
@@ -1056,7 +1072,9 @@ def _has_object_kind(declaration: Declaration, object_kind: ObjectKind) -> bool:
 
 def _object_kind_label(declaration: Declaration) -> str:
     if declaration.kind == "function":
-        return "function" if declaration.member_parent is None else "method"
+        if declaration.member_parent is not None:
+            return "method"
+        return "function" if is_python_visible(declaration) else "cdef function"
     return {
         "extension_type": "extension type",
         "python_class": "Python class",

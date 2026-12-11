@@ -455,6 +455,9 @@ class _ParserBackedDirective(SphinxDirective):
             class_members=dict(result.class_members),
             class_mro=dict(result.class_mro),
             docstring_sources=dict(result.docstring_sources),
+            target_object_type=(
+                "decorator" if getattr(self, "object_kind", None) == "decorator" else None
+            ),
         )
         generated = StringList()
         if self.renders_module_docstring:
@@ -801,6 +804,13 @@ class AutoCythonFunction(_AutoCythonObject):
     object_kind = "function"
 
 
+class AutoCythonDecorator(_AutoCythonObject):
+    """``cython:autodecorator``: one module-level function documented as a decorator."""
+
+    subject = "decorator"
+    object_kind = "decorator"
+
+
 class _AutoCythonAssignment(_AutoCythonObject):
     """Directives of autodoc's assignment kinds, which take ``no-value`` and ``annotation``."""
 
@@ -858,6 +868,7 @@ AUTO_OBJECT_DIRECTIVES: dict[str, type[_AutoCythonObject]] = {
     "autoclass": AutoCythonClass,
     "automethod": AutoCythonMethod,
     "autofunction": AutoCythonFunction,
+    "autodecorator": AutoCythonDecorator,
     "autodata": AutoCythonData,
     "autoattribute": AutoCythonAttribute,
     "autoproperty": AutoCythonProperty,

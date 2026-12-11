@@ -56,6 +56,7 @@ as autodoc's `automodule` does not; classes it renders use `cython_class_content
 .. cython:autoclass:: package.module.Class
 .. cython:automethod:: package.module.Class.method
 .. cython:autofunction:: package.module.function
+.. cython:autodecorator:: package.module.decorator
 .. cython:autodata:: package.module.variable
 .. cython:autoattribute:: package.module.Class.field
 .. cython:autoproperty:: package.module.Class.property
@@ -68,16 +69,17 @@ belong to the `cython` domain, so they do not clash with autodoc's `autoclass`,
 `automethod`, and `autofunction`. Directive content is parsed as reStructuredText and
 rendered inside the documented object.
 
-| Directive              | Argument                                                   | Renders                                                          | Details                                 |
-| ---------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------- |
-| `cython:autoclass`     | Extension type or Python class                             | The class; with `members`, also its members, nested inside it    | [Using autocython](using-autocython.md) |
-| `cython:automethod`    | Method of a class                                          | One method (`cython:function` target)                            | [Using autocython](using-autocython.md) |
-| `cython:autofunction`  | Module-level function                                      | One function (`cython:function` target)                          | [Using autocython](using-autocython.md) |
-| `cython:autodata`      | Module variable (`cdef` or Python) or anonymous-enum value | One variable (`cython:data`) or enum value (`cython:enumerator`) | [Using autocython](using-autocython.md) |
-| `cython:autoattribute` | Field, Python attribute, or named-enum value               | One field (`cython:field`) or enum value (`cython:enumerator`)   | [Using autocython](using-autocython.md) |
-| `cython:autoproperty`  | Property of a class                                        | One property (`cython:property` target)                          | [Using autocython](using-autocython.md) |
-| `cython:autoexception` | Exception class (Python or `cdef`)                         | As `cython:autoclass`, as a `cython:exception` target            | [Using autocython](using-autocython.md) |
-| `cython:autotype`      | Struct, union, enum, or ctypedef                           | The type with all its fields or enum values, nested inside it    | [Using autocython](using-autocython.md) |
+| Directive              | Argument                                                   | Renders                                                                                                      | Details                                 |
+| ---------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| `cython:autoclass`     | Extension type or Python class                             | The class; with `members`, also its members, nested inside it                                                | [Using autocython](using-autocython.md) |
+| `cython:automethod`    | Method of a class                                          | One method (`cython:function` target)                                                                        | [Using autocython](using-autocython.md) |
+| `cython:autofunction`  | Module-level function                                      | One function (`cython:function` target)                                                                      | [Using autocython](using-autocython.md) |
+| `cython:autodecorator` | Module-level `def` or `cpdef` function                     | One decorator (`cython:decorator` target): `@name`, or `@name(params)` when it takes more than one parameter | [Using autocython](using-autocython.md) |
+| `cython:autodata`      | Module variable (`cdef` or Python) or anonymous-enum value | One variable (`cython:data`) or enum value (`cython:enumerator`)                                             | [Using autocython](using-autocython.md) |
+| `cython:autoattribute` | Field, Python attribute, or named-enum value               | One field (`cython:field`) or enum value (`cython:enumerator`)                                               | [Using autocython](using-autocython.md) |
+| `cython:autoproperty`  | Property of a class                                        | One property (`cython:property` target)                                                                      | [Using autocython](using-autocython.md) |
+| `cython:autoexception` | Exception class (Python or `cdef`)                         | As `cython:autoclass`, as a `cython:exception` target                                                        | [Using autocython](using-autocython.md) |
+| `cython:autotype`      | Struct, union, enum, or ctypedef                           | The type with all its fields or enum values, nested inside it                                                | [Using autocython](using-autocython.md) |
 
 | Option              | Directives                                                   | Value                                | Default                      | Effect                                                                                               |
 | ------------------- | ------------------------------------------------------------ | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -139,22 +141,23 @@ cannot be resolved warns and gets no row; a `toctree` document that does not exi
 `autocython` and the single-object directives emit these directives; they can also be
 written by hand with a fully qualified signature.
 
-| Directive              | Object type                                                                                                      | Roles                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `cython:module`        | Cython module (a target, an index entry, and the Cython Module Index)                                            | `cython:mod`                       |
-| `cython:currentmodule` | None: sets the current Cython module for the rest of the page, without a target or index entry; `None` clears it | None                               |
-| `cython:function`      | Cython function (also Python `def` functions and methods)                                                        | `cython:func`                      |
-| `cython:class`         | Python class                                                                                                     | `cython:class`                     |
-| `cython:type`          | Cython extension type                                                                                            | `cython:type`                      |
-| `cython:field`         | Cython field (of an extension type, struct, or union), or Python class or instance attribute                     | `cython:field`, `cython:attr`      |
-| `cython:property`      | Cython property (of an extension type or Python class)                                                           | `cython:prop`, `cython:attr`       |
-| `cython:data`          | Cython or Python module variable                                                                                 | `cython:data`                      |
-| `cython:struct`        | C struct                                                                                                         | `cython:struct`, `cython:type`     |
-| `cython:union`         | C union                                                                                                          | `cython:union`, `cython:type`      |
-| `cython:enum`          | C enum (`cdef`, `cpdef`, or `ctypedef enum`)                                                                     | `cython:enum`, `cython:type`       |
-| `cython:enumerator`    | C enum value                                                                                                     | `cython:enumerator`, `cython:data` |
-| `cython:ctypedef`      | C typedef (`ctypedef`)                                                                                           | `cython:ctypedef`, `cython:type`   |
-| `cython:exception`     | Exception class (Python class or `cdef class`)                                                                   | `cython:exc`, `cython:class`       |
+| Directive              | Object type                                                                                                        | Roles                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `cython:module`        | Cython module (a target, an index entry, and the Cython Module Index)                                              | `cython:mod`                       |
+| `cython:currentmodule` | None: sets the current Cython module for the rest of the page, without a target or index entry; `None` clears it   | None                               |
+| `cython:function`      | Cython function (also Python `def` functions and methods)                                                          | `cython:func`                      |
+| `cython:class`         | Python class                                                                                                       | `cython:class`                     |
+| `cython:type`          | Cython extension type                                                                                              | `cython:type`                      |
+| `cython:field`         | Cython field (of an extension type, struct, or union), or Python class or instance attribute                       | `cython:field`, `cython:attr`      |
+| `cython:property`      | Cython property (of an extension type or Python class)                                                             | `cython:prop`, `cython:attr`       |
+| `cython:data`          | Cython or Python module variable                                                                                   | `cython:data`                      |
+| `cython:struct`        | C struct                                                                                                           | `cython:struct`, `cython:type`     |
+| `cython:union`         | C union                                                                                                            | `cython:union`, `cython:type`      |
+| `cython:enum`          | C enum (`cdef`, `cpdef`, or `ctypedef enum`)                                                                       | `cython:enum`, `cython:type`       |
+| `cython:enumerator`    | C enum value                                                                                                       | `cython:enumerator`, `cython:data` |
+| `cython:ctypedef`      | C typedef (`ctypedef`)                                                                                             | `cython:ctypedef`, `cython:type`   |
+| `cython:exception`     | Exception class (Python class or `cdef class`)                                                                     | `cython:exc`, `cython:class`       |
+| `cython:decorator`     | Python-visible module function documented as a decorator; the argument is `name` or `name(params)`, shown with `@` | `cython:deco`                      |
 
 `cython:module` takes the module's dotted name and these options; its content is parsed
 as reStructuredText. It also makes the module the current module for the rest of the
@@ -222,6 +225,7 @@ JSON, which a transform turns into `:type:`, `:param:` and `:rtype:` fields. The
 | `cython:enumerator` | `cython:enumerator` targets                                                                                                          | `` :cython:enumerator:`package.geometry.Color.RED` `` | [Using autocython](using-autocython.md) |
 | `cython:ctypedef`   | `cython:ctypedef` targets                                                                                                            | `` :cython:ctypedef:`package.geometry.Size` ``        | [Using autocython](using-autocython.md) |
 | `cython:exc`        | `cython:exception` targets                                                                                                           | `` :cython:exc:`package.geometry.ShapeError` ``       | [Using autocython](using-autocython.md) |
+| `cython:deco`       | `cython:decorator` targets; `cython:func` does not find them                                                                         | `` :cython:deco:`package.plugins.register` ``         | [Using autocython](using-autocython.md) |
 | `cython:base`       | `cython:class`, `cython:type`, or `cython:exception` targets; plain text, without a warning, when none exists                        | `` :cython:base:`package.geometry.Shape` ``           | [Using autocython](using-autocython.md) |
 | `cython:obj`        | Any `cython` target, modules included; plain text, without a warning, when none exists                                               | `` :cython:obj:`package.geometry.Point` ``            | [Using autocython](using-autocython.md) |
 

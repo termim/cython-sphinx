@@ -150,6 +150,10 @@ class CythonObjectDescription(ObjectDescription[str]):
             else signature
         )
         self._add_marker_prefix(signode)
+        if self.objtype == "decorator":
+            # As ``py:decorator``: ``@`` before the name, shown once.
+            display_signature = display_signature.strip().removeprefix("@")
+            signode += addnodes.desc_addname("@", "@")
         signode += addnodes.desc_name(display_signature, display_signature)
         annotation = self.options.get("annotation")
         if annotation:
@@ -462,6 +466,7 @@ class CythonDomain(Domain):
         "ctypedef": ObjType("C typedef", "ctypedef", "type"),
         # A Python class or a ``cdef class`` deriving from an exception, as autodoc.
         "exception": ObjType("Exception class", "exc", "class", "base"),
+        "decorator": ObjType("Cython decorator", "deco"),
     }
     directives = {
         **{name: CythonObjectDescription for name in object_types if name != "module"},
@@ -483,6 +488,7 @@ class CythonDomain(Domain):
         "enumerator": XRefRole(),
         "ctypedef": XRefRole(),
         "exc": XRefRole(),
+        "deco": XRefRole(),
         # The Bases line: a class or type that is not documented anywhere is shown
         # as text without a warning, like autodoc's ``py:class`` outside nitpicky.
         "base": XRefRole(),
@@ -895,6 +901,9 @@ def _qualified_name(signature: str, object_type: str) -> str:
         if "(" not in signature:
             return ""
         prefix = signature.split("(", maxsplit=1)[0]
+    elif object_type == "decorator":
+        # ``name`` or ``name(params)``; a hand-written argument may start with ``@``.
+        prefix = signature.split("(", maxsplit=1)[0].strip().removeprefix("@")
     elif object_type in _CLASS_TYPES:
         prefix = signature.split("(", maxsplit=1)[0]
     elif object_type in NAME_SEPARATORS:
@@ -923,7 +932,7 @@ def _signature_with_display_name(
     display_name: str,
     object_type: str,
 ) -> str:
-    if object_type == "function" or object_type in _CLASS_TYPES:
+    if object_type in ("function", "decorator") or object_type in _CLASS_TYPES:
         header = signature.partition("(")[0]
     elif object_type in NAME_SEPARATORS:
         header = split_name_part(signature, object_type)[0]

@@ -36,6 +36,7 @@ EventWhat = Literal[
     "class",
     "exception",
     "function",
+    "decorator",
     "method",
     "attribute",
     "property",
@@ -106,8 +107,14 @@ def register_events(app: Sphinx) -> None:
         app.add_event(event)
 
 
-def event_what(declaration: Declaration) -> EventWhat:
-    """Return autodoc's object type name for ``declaration``."""
+def event_what(declaration: Declaration, *, object_type: str | None = None) -> EventWhat:
+    """Return autodoc's object type name for ``declaration``.
+
+    ``object_type`` is the domain object type it is documented as when that differs
+    from its kind: a function documented by ``cython:autodecorator`` is a decorator.
+    """
+    if object_type == "decorator":
+        return "decorator"
     kind = declaration.kind
     has_parent = declaration.member_parent is not None
     if kind == "exception":

@@ -91,6 +91,9 @@ class Rendering:
     # text (``""`` for a bare option), set only by autodata and autoattribute.
     no_value: bool = False
     annotation: str | None = None
+    # The object type of the content target when it differs from its kind:
+    # ``decorator`` for ``cython:autodecorator``.
+    target_object_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,7 +211,8 @@ class DeclarationRenderer:
             if parameters is not None:
                 signatures = [f"{own_signature}({parameters})"]
                 signature_source = "constructor"
-        what = event_what(declaration)
+        object_type = self._target_object_type(declaration)
+        what = event_what(declaration, object_type=object_type)
         logger.debug(
             "Signature source of %s: %s; event what: %s",
             declaration.qualified_name,
@@ -222,6 +226,10 @@ class DeclarationRenderer:
             process_signature(app, what, name, options, signature)
             for signature in signatures
         ]
+        if object_type == "decorator":
+            signatures = [
+                _decorator_signature(signature, declaration) for signature in signatures
+            ]
         processed = process_docstring(app, what, name, options, list(lines))
         if len(processed) != len(lines):
             first = locations[0] if locations else _location(declaration)
@@ -368,10 +376,18 @@ class DeclarationRenderer:
             locations.extend((source, first_line + offset) for offset in range(len(part_lines)))
         return lines, locations
 
+    def _target_object_type(self, declaration: Declaration) -> str | None:
+        """The object type the content target is documented as, if not its kind's."""
+        if declaration.qualified_name != self._rendering.content_target:
+            return None
+        return self._rendering.target_object_type
+
     def _header(self, declaration: Declaration, prepared: _Prepared, indent: str) -> None:
         """Append the domain directive, its signature lines, and its options."""
         source = str(declaration.source_path)
-        directive_name = KIND_DIRECTIVES[declaration.kind]
+        directive_name = self._target_object_type(declaration) or KIND_DIRECTIVES[
+            declaration.kind
+        ]
         logger.debug("Rendering %s as cython:%s", declaration.qualified_name, directive_name)
         directive = f"{indent}.. cython:{directive_name}:: "
         first, *others = prepared.signatures
@@ -556,6 +572,32 @@ def _base_reference(base: str, resolved: Set[str]) -> str:
     if "`" in base:
         return base
     return f":py:class:`{base}`"
+
+
+def _decorator_signature(signature: str, declaration: Declaration) -> str:
+    """Return ``mod.deco`` for a one-parameter decorator, else ``mod.deco(params)``.
+
+    ``signature`` is the function's own (``def mod.deco(func)``); as autodoc does, a
+    decorator that takes one parameter is shown without its parameter list.
+    """
+    head, separator, rest = signature.partition("(")
+    words = head.split()
+    name = words[-1] if words else head
+    if not separator or len(declaration.parameters or ()) == 1:
+        result = name
+    else:
+        depth, end = 1, len(rest)
+        for index, character in enumerate(rest):
+            if character in "([{":
+                depth += 1
+            elif character in ")]}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        result = f"{name}({rest[:end]})"
+    logger.debug("Decorator signature of %s: %s", declaration.qualified_name, result)
+    return result
 
 
 def _short_display_name(declaration: Declaration) -> str:
