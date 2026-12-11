@@ -384,6 +384,12 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        for marker in declaration.markers:
+            self._generated.append(f"{options}:{marker}:", source, declaration.line)
+        if declaration.markers:
+            logger.debug(
+                "Markers of %s: %s", declaration.qualified_name, ", ".join(declaration.markers)
+            )
         if prepared.annotation is not None:
             self._generated.append(
                 f"{options}:annotation: {prepared.annotation}", source, declaration.line

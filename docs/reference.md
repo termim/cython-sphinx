@@ -180,6 +180,17 @@ The other directives accept the `display-name` option, which sets the visible la
 the target keeps the fully qualified name, plus Sphinx's standard object description
 options such as `no-index`, `no-index-entry`, `no-contents-entry`, and `no-typesetting`.
 
+These flags show a method's kind or a class's finality before the signature, as the
+Python domain does; `autocython` and the single-object directives set them from the
+source. A flag on an object type it does not list warns and is ignored.
+
+| Option           | Object types                                     | Shown as                                     |
+| ---------------- | ------------------------------------------------ | -------------------------------------------- |
+| `final`          | `function`, `class`, `type`, `exception`         | `final`                                      |
+| `abstractmethod` | `function`, `property`                           | `abstractmethod` (`abstract` on a property)  |
+| `classmethod`    | `function`                                       | `classmethod`                                |
+| `staticmethod`   | `function`                                       | `static`                                     |
+
 The generated directives also set the internal `target-signature` option to the
 declaration's own signature. The target's key and anchor come from it, so they do not
 change when the displayed signature does (constructor parameters, signatures read from a

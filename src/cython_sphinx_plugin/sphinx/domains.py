@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Iterator, Set
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
@@ -25,6 +25,18 @@ from sphinx.util.nodes import make_refnode
 from sphinx.util.typing import OptionSpec
 
 logger = logging.getLogger(__name__)
+
+# Marker options in display order, the object types each applies to, and the word
+# shown for each, as the Python domain shows a method's kind and a class's finality.
+_MARKER_OPTIONS: tuple[tuple[str, Mapping[str, str]], ...] = (
+    (
+        "final",
+        {"function": "final", "class": "final", "type": "final", "exception": "final"},
+    ),
+    ("abstractmethod", {"function": "abstractmethod", "property": "abstract"}),
+    ("classmethod", {"function": "classmethod"}),
+    ("staticmethod", {"function": "static"}),
+)
 
 
 @dataclass(frozen=True)
@@ -75,6 +87,9 @@ class CythonObjectDescription(ObjectDescription[str]):
         "type-hints": directives.unchanged,
         # Text shown after the name, such as ``= 5``, as ``py:attribute`` shows it.
         "annotation": directives.unchanged,
+        # Method kinds and finality, shown before the signature as the Python domain
+        # shows them.
+        **{name: directives.flag for name, _ in _MARKER_OPTIONS},
     }
     # Grouped info fields, as the Python domain declares them; types stay plain text,
     # because C types such as ``double`` have no target.
@@ -134,6 +149,7 @@ class CythonObjectDescription(ObjectDescription[str]):
             if display_name
             else signature
         )
+        self._add_marker_prefix(signode)
         signode += addnodes.desc_name(display_signature, display_signature)
         annotation = self.options.get("annotation")
         if annotation:
@@ -157,6 +173,32 @@ class CythonObjectDescription(ObjectDescription[str]):
         if "type-hints" in self.options:
             signode["cython-type-hints"] = self.options["type-hints"]
         return qualified_name
+
+    def _add_marker_prefix(self, signode: addnodes.desc_signature) -> None:
+        """Add the marker words (``final``, ``static``, ...) before the signature."""
+        shown: list[str] = []
+        for name, words in _MARKER_OPTIONS:
+            if name not in self.options:
+                continue
+            word = words.get(self.objtype)
+            if word is None:
+                if not self.names:
+                    # Warn once, on the first signature line.
+                    logger.warning(
+                        "The :%s: option does not apply to a Cython %s object; "
+                        "it is ignored.",
+                        name,
+                        self.objtype,
+                        location=signode,
+                        type="cython",
+                        subtype="marker",
+                    )
+                continue
+            signode += addnodes.desc_sig_keyword(word, word)
+            signode += addnodes.desc_sig_space()
+            shown.append(word)
+        if shown:
+            logger.debug("Marker prefix of Cython %s: %s", self.objtype, " ".join(shown))
 
     def add_target_and_index(
         self,
