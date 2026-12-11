@@ -152,6 +152,14 @@ def test_python_class_attributes(parse_module) -> None:
     assert "mod.P.__annotations__" not in declarations
 
 
+def test_string_after_a_class_body_is_not_an_attribute_docstring(parse_module) -> None:
+    declarations = _declarations(
+        parse_module, 'class A:\n    x = 1\n"""Module string."""\nY = 2\n'
+    )
+
+    assert declarations["mod.A.x"].docstring is None
+
+
 def test_cdef_class_attributes(parse_module) -> None:
     declarations = _declarations(
         parse_module, 'cdef class E:\n    """E."""\n    z = 9  #: z doc\n'

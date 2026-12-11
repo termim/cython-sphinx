@@ -20,6 +20,11 @@ _LAYOUT_TOKENS = frozenset(
 _NOT_ASSIGNMENTS = frozenset(
     {"def", "class", "cdef", "cpdef", "ctypedef", "lambda", "return", "print"}
 )
+# Keywords that start a compound statement. An assignment after one on the same line
+# (``if A: x = 1``) is the whole body, so the next line cannot be its docstring.
+_COMPOUND_KEYWORDS = frozenset(
+    {"if", "elif", "else", "for", "while", "with", "try", "except", "finally", "async"}
+)
 _OPENING = frozenset({"(", "[", "{"})
 _CLOSING = frozenset({")", "]", "}"})
 
@@ -139,7 +144,8 @@ def _top_level_equals(tokens: tuple[tokenize.TokenInfo, ...]) -> list[int]:
     for index, token in enumerate(tokens):
         if depth == 0 and token.type == tokenize.NAME and token.string == "lambda":
             logger.debug(
-                "Assignment value at line %d starts before a lambda", token.start[0]
+                "Line %d: a lambda is part of the value; later '=' tokens are its defaults",
+                token.start[0],
             )
             break
         if token.type != tokenize.OP:
@@ -187,11 +193,23 @@ def _spell(tokens: tuple[tokenize.TokenInfo, ...], lines: list[str]) -> str:
 def _docstring_after(
     logical_line: _LogicalLine, following: _LogicalLine | None
 ) -> tuple[str | None, int | None]:
-    """Return the string-literal statement directly after an assignment, and its line."""
+    """Return the string-literal statement directly after an assignment, and its line.
+
+    The string must be the next statement of the same block: on the next line and at the
+    assignment's column, and not after a one-line compound statement.
+    """
     if following is None:
         return None, None
     first = following.tokens[0]
     if first.start[0] != logical_line.newline_row + 1:
+        return None, None
+    statement = logical_line.tokens[0]
+    if first.start[1] != statement.start[1] or statement.string in _COMPOUND_KEYWORDS:
+        logger.debug(
+            "Line %d: the string is not in the block of the assignment on line %d",
+            first.start[0],
+            statement.start[0],
+        )
         return None, None
     if not all(_is_text_literal(token) for token in following.tokens):
         return None, None

@@ -130,6 +130,25 @@ def test_indented_docstring_in_class(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ('class A:\n    x = 1\n"""Module string."""\n', 2),
+        ('if A:\n    x = 1\n"""Module string."""\n', 2),
+        ('class A:\n    class B:\n        x = 1\n    """A string."""\n', 3),
+        ('if A: x = 1\n"""Module string."""\n', 1),
+    ],
+)
+def test_docstring_outside_the_assignments_block_is_not_its_docstring(
+    tmp_path: Path, source: str, line: int
+) -> None:
+    text = _texts(tmp_path, source).for_statement(line)
+
+    assert text is not None
+    assert text.value == "1"
+    assert text.docstring is None
+
+
+@pytest.mark.parametrize(
     "source",
     [
         'X = 1\n\n"""doc"""\n',
