@@ -703,6 +703,67 @@ def test_paired_source_docstring_warning_points_at_the_pyx_line(
     assert all("paired.pyx:6: WARNING" in line for line in warnings), warnings
 
 
+MULTI_LINE_HEADERS_PYX = (
+    "def wrapped(a,\n"
+    "            b):\n"
+    '    """Return.\n'
+    "\n"
+    "    *unclosed emphasis\n"
+    '    """\n'
+    "\n"
+    "\n"
+    "cdef class C:\n"
+    '    """C."""\n'
+    "\n"
+    "    cpdef method(self,\n"
+    "                 a,\n"
+    "                 b=1):\n"
+    '        """Method.\n'
+    "\n"
+    "        *unclosed emphasis\n"
+    '        """\n'
+    "\n"
+    "\n"
+    "def deco(f):\n"
+    '    """Return f."""\n'
+    "    return f\n"
+    "\n"
+    "\n"
+    "@deco\n"
+    "def decorated(a,\n"
+    "              b):\n"
+    '    """Decorated.\n'
+    "\n"
+    "    *unclosed emphasis\n"
+    '    """\n'
+)
+
+
+def test_docstring_warning_after_a_multi_line_header_points_at_its_line(
+    make_sphinx_project,
+) -> None:
+    project = make_sphinx_project(
+        cython_files={"multi.pyx": MULTI_LINE_HEADERS_PYX},
+        pages={
+            "index.rst": (
+                "API\n===\n\n.. autocython:: multi\n   :members:\n   :undoc-members:\n"
+            )
+        },
+    )
+
+    result = build_sphinx(project, warning_is_error=False)
+    diagnostics = result.stdout + result.stderr
+    warnings = [
+        line
+        for line in diagnostics.splitlines()
+        if "WARNING: Inline emphasis start-string" in line
+    ]
+
+    assert result.returncode == 0, diagnostics
+    lines = {line.split(": WARNING")[0].rsplit("multi.pyx:", 1)[1] for line in warnings}
+    # The problems are at lines 5, 17 and 31, after headers of two, three and two lines.
+    assert lines == {"5", "17", "31"}, warnings
+
 # --- cython:autoclass, cython:automethod, cython:autofunction ------------------------
 
 OBJECT_PXD = (

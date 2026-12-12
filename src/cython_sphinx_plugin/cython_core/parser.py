@@ -974,12 +974,14 @@ def _declarations_from_tree(
             "Parameters of %s: %s; return %s", qualified_name, parameters, return_type
         )
         parts = _python_signature_parts(node)
+        docstring = _text(getattr(node, "doc", None))
         declaration = Declaration(
             qualified_name=qualified_name,
             kind="function",
             signature=format_signature(parts, parameters, return_type, typed=True),
             type_spelling=None,
-            docstring=_text(getattr(node, "doc", None)),
+            docstring=docstring,
+            docstring_line=_docstring_line(headers, str(node.name), line, docstring),
             visibility=str(getattr(node, "visibility", "public")),
             source_path=source_path,
             line=line,
@@ -1877,6 +1879,7 @@ def _function_declaration(
         signature=signature,
         type_spelling=return_type,
         docstring=docstring,
+        docstring_line=_docstring_line(headers, function_name, line, docstring),
         visibility=visibility,
         source_path=source_path,
         line=line,
@@ -1934,6 +1937,19 @@ def _compiler_signature_parts(
         tail=suffix,
         varargs=bool(function_type.has_varargs),
     )
+
+
+def _docstring_line(
+    headers: FunctionHeaders, name: str, line: int, docstring: str | None
+) -> int | None:
+    """Return the line where a function's docstring starts, read from its header."""
+    if docstring is None:
+        return None
+    header = headers.for_function(name, line)
+    if header is None or header.docstring_line is None:
+        logger.debug("No docstring line of %s at line %d", name, line)
+        return None
+    return header.docstring_line
 
 
 def _written_header(

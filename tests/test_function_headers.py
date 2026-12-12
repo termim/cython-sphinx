@@ -260,3 +260,50 @@ def test_assignment_calls_are_not_headers(tmp_path: Path) -> None:
     )
 
     assert [(header.name, header.line) for header in headers.headers] == [("f", 5)]
+
+
+def test_docstring_line_follows_the_header(tmp_path: Path) -> None:
+    headers = _headers(
+        tmp_path,
+        """\
+        def one(a):
+            \"\"\"One.\"\"\"
+
+        def wrapped(a,
+                    b):
+            \"\"\"Wrapped.\"\"\"
+
+        cpdef spread(self,
+                     a,
+                     b=1):
+            # a comment before the docstring
+            \"\"\"Spread.\"\"\"
+
+        def annotated(a) -> "Result":
+            '''Annotated.'''
+
+        def bare(a):
+            return a
+
+        cdef int declared(int x)
+
+        @deco
+        def decorated(a):
+            \"\"\"Decorated.\"\"\"
+        """,
+    )
+
+    expected = {
+        ("one", 1): 2,
+        ("wrapped", 4): 6,
+        ("spread", 8): 12,
+        ("annotated", 14): 15,
+        ("bare", 17): None,
+        ("declared", 20): None,
+        ("decorated", 22): 24,
+    }
+    found = {
+        (name, line): _header(headers, name, line).docstring_line
+        for name, line in expected
+    }
+    assert found == expected

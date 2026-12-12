@@ -5,7 +5,7 @@ from __future__ import annotations
 import bisect
 import logging
 import tokenize
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -73,7 +73,8 @@ class FunctionHeader:
 
     ``head`` is the return type and the name without storage keywords (``int *f``);
     ``tail`` is the text after the parameter list (``except? -1 nogil``) without a
-    ``-> annotation``, which is ``return_annotation``.
+    ``-> annotation``, which is ``return_annotation``. ``docstring_line`` is the line
+    where a docstring right after the header starts, or None.
     """
 
     name: str
@@ -85,6 +86,7 @@ class FunctionHeader:
     varargs: bool
     tail: str | None
     return_annotation: str | None
+    docstring_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -116,16 +118,20 @@ def read_function_headers(path: Path) -> FunctionHeaders:
     text, tokens = source
     lines = text.splitlines()
     headers: list[FunctionHeader] = []
-    for logical_line in _logical_lines(tokens):
+    logical_lines = _logical_lines(tokens)
+    for index, logical_line in enumerate(logical_lines):
         header = _header(logical_line, lines)
         if header is None:
             continue
+        following = logical_lines[index + 1] if index + 1 < len(logical_lines) else None
+        header = replace(header, docstring_line=_docstring_line(logical_line, following))
         logger.debug(
-            "Header of %s at line %d: %d parameter(s), tail %r",
+            "Header of %s at line %d: %d parameter(s), tail %r, docstring at %s",
             header.name,
             header.line,
             len(header.parameters),
             header.tail,
+            header.docstring_line,
         )
         headers.append(header)
     logger.debug("Read %d function header(s) from %s", len(headers), path)
@@ -394,3 +400,29 @@ def _tail(tokens: Tokens, lines: list[str]) -> tuple[str | None, str | None]:
         spell_tokens(annotation_tokens, lines).strip() if annotation_tokens else None
     )
     return tail or None, annotation or None
+
+
+def _docstring_line(tokens: Tokens, following: Tokens | None) -> int | None:
+    """Return the line where the docstring after a header starts, or None.
+
+    The header ends at its first ``:`` outside brackets after the parameter list. A
+    string right after it on the same logical line, or a string that starts the next
+    logical line, is the docstring. A header without ``:`` (a ``.pxd`` or extern
+    declaration) has none.
+    """
+    depth = 0
+    opened = False
+    for index, token in enumerate(tokens):
+        if token.type == tokenize.OP and token.string in _OPENING:
+            depth += 1
+            opened = True
+        elif token.type == tokenize.OP and token.string in _CLOSING:
+            depth -= 1
+        elif opened and depth == 0 and _is_op(token, ":"):
+            if index + 1 < len(tokens):
+                after = tokens[index + 1]
+                return after.start[0] if after.type == tokenize.STRING else None
+            if following and following[0].type == tokenize.STRING:
+                return following[0].start[0]
+            return None
+    return None
