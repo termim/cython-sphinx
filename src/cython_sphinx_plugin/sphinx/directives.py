@@ -33,6 +33,11 @@ from cython_sphinx_plugin.services.class_content import (
     ClassContent,
     separated_special_members,
 )
+from cython_sphinx_plugin.services.module_aliases import (
+    apply_module_aliases,
+    public_name,
+    source_modules,
+)
 from cython_sphinx_plugin.services.option_defaults import (
     DEFAULTABLE_OPTIONS,
     apply_default_options,
@@ -50,6 +55,7 @@ from cython_sphinx_plugin.sphinx.config import (
     get_default_options,
     get_docstring_signature,
     get_inherit_docstrings,
+    get_module_aliases,
     get_source_link_settings,
     get_source_search_paths,
     get_typehints,
@@ -340,9 +346,19 @@ class _ParserBackedDirective(SphinxDirective):
             return []
         self.members_requested = member_options.members is not None
         self.inherit_docstrings = get_inherit_docstrings(app)
+        self.module_aliases = get_module_aliases(app)
         search_paths = get_source_search_paths(app)
         result = self._document(subject_name, search_paths, member_options)
+        renamed = apply_module_aliases(result, self.module_aliases)
+        if renamed is not result:
+            logger.debug(
+                "Documenting Cython module %s as %s",
+                result.module_name,
+                renamed.module_name,
+            )
+        result = renamed
         self._report(result, search_paths, location)
+        self._hint_public_module(result, subject_name, location)
         if result.sources is None:
             return []
 
@@ -364,6 +380,25 @@ class _ParserBackedDirective(SphinxDirective):
     ) -> StringList:
         """Directives placed before the rendered output; none by default."""
         return StringList()
+
+    def _hint_public_module(
+        self, result: CythonDocumentation, subject_name: str, location: str
+    ) -> None:
+        """Name the source modules when a module directive was given a public name."""
+        if not self.renders_module_docstring or result.sources is not None:
+            return
+        if not any(issue.code == "module-not-found" for issue in result.issues):
+            return
+        sources = source_modules(subject_name, self.module_aliases)
+        if not sources:
+            return
+        logger.warning(
+            "%s is the public name of %s in cython_module_aliases; "
+            "document the source module instead.",
+            subject_name,
+            ", ".join(sources),
+            location=location,
+        )
 
     def _signature_style(self, app: Sphinx, subject_name: str) -> str | None:
         """Return the directive's signature style; None after reporting bad config."""
@@ -455,7 +490,12 @@ class _ParserBackedDirective(SphinxDirective):
             type_aliases=get_type_aliases(app),
             source_links=source_links,
             source_roots=source_roots(app) if source_links else (),
-            type_imports=_type_imports(result),
+            type_imports=_type_imports(result, self.module_aliases),
+            canonical_prefix=(
+                None
+                if result.source_module_name is None
+                else (result.module_name, result.source_module_name)
+            ),
             no_value="no-value" in effective,
             annotation=annotation,
             show_inheritance=member_options.show_inheritance,
@@ -613,14 +653,19 @@ class _ParserBackedDirective(SphinxDirective):
 
 
 
-def _type_imports(result: CythonDocumentation) -> dict[str, str]:
+def _type_imports(
+    result: CythonDocumentation, aliases: Mapping[str, str]
+) -> dict[str, str]:
     """Map the names a module imports to the qualified names they stand for.
 
     Cython spells a type by its declared name, so ``cimport Point as P`` also maps
-    ``Point``, unless the module binds that name itself.
+    ``Point``, unless the module binds that name itself. Names in aliased modules map
+    to their public names (``cython_module_aliases``).
     """
     mapping = {
-        imported.local_name: f"{imported.module_name}.{imported.imported_name}"
+        imported.local_name: public_name(
+            f"{imported.module_name}.{imported.imported_name}", aliases
+        )
         for imported in result.imports
     }
     own = {
@@ -630,7 +675,7 @@ def _type_imports(result: CythonDocumentation) -> dict[str, str]:
     for imported in result.imports:
         name = imported.imported_name
         if name not in mapping and name not in own:
-            mapping[name] = f"{imported.module_name}.{name}"
+            mapping[name] = public_name(f"{imported.module_name}.{name}", aliases)
             logger.debug(
                 "Imported %s is also known by its declared name %s", imported.local_name, name
             )
@@ -714,6 +759,8 @@ class AutoCython(_ParserBackedDirective):
         logger.debug("Emitting the cython:module target for %s", result.module_name)
         # ``:auto:`` lets a module documented on several pages keep one target.
         texts = [f".. cython:module:: {result.module_name}", "   :auto:"]
+        if result.source_module_name is not None:
+            texts.append(f"   :canonical: {result.source_module_name}")
         for option in ("synopsis", "platform"):
             if self.options.get(option):
                 texts.append(f"   :{option}: {self.options[option]}")
@@ -787,6 +834,7 @@ class _AutoCythonObject(_ParserBackedDirective):
             module_name=self.options.get("module"),
             options=options,
             inherit_docstrings=self.inherit_docstrings,
+            module_aliases=self.module_aliases,
         )
         logger.debug(
             "Resolved Cython %s %s to module %s",

@@ -24,6 +24,7 @@ from cython_sphinx_plugin.sphinx.config import (
     get_class_content,
     get_docstring_signature,
     get_inherit_docstrings,
+    get_module_aliases,
     get_source_search_paths,
 )
 from cython_sphinx_plugin.sphinx.domains import CURRENT_MODULE_KEY
@@ -108,6 +109,7 @@ class CythonAutosummary(SphinxDirective):
             class_content=get_class_content(app),
             docstring_signature=get_docstring_signature(app),
             inherit_docstrings=get_inherit_docstrings(app),
+            module_aliases=get_module_aliases(app),
         )
         for path in summary.sources:
             self.env.note_dependency(str(path))

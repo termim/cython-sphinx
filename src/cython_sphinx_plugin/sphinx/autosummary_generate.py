@@ -29,6 +29,7 @@ from cython_sphinx_plugin.sphinx.config import (
     get_class_content,
     get_docstring_signature,
     get_inherit_docstrings,
+    get_module_aliases,
     get_source_search_paths,
 )
 from cython_sphinx_plugin.sphinx.events import (
@@ -298,6 +299,10 @@ class _Generator:
         self.settings = settings
         self.suffix = suffix
         self.search_paths = get_source_search_paths(app)
+        self.module_aliases = get_module_aliases(app)
+        # Stub path → source module of the item written there in this run: several
+        # source modules may share one public name, and only the first gets the stub.
+        self._written: dict[Path, str] = {}
         self.templates = _templates(app)
         self.markdown_suffixes = tuple(
             suffix
@@ -333,13 +338,15 @@ class _Generator:
         item = self._resolve(entry)
         if item is None:
             return None
-        content = self._render(entry, item)
         filename_map: dict[str, str] = self.settings.filename_map
         directory = Path(entry.path)
-        directory.mkdir(parents=True, exist_ok=True)
         stub = directory / (
             filename_map.get(item.qualified_name, item.qualified_name) + self.suffix
         )
+        if not self._claim(stub, item, entry):
+            return None
+        content = self._render(entry, item)
+        directory.mkdir(parents=True, exist_ok=True)
         encoding = self.app.config.source_encoding
         # ``utf-8-sig`` (Sphinx's default) reads files with or without a BOM; write none.
         write_encoding = "utf-8" if codecs.lookup(encoding).name == "utf-8-sig" else encoding
@@ -354,6 +361,26 @@ class _Generator:
         logger.debug("%s wrote %s", _LOG_PREFIX, stub)
         return stub
 
+    def _claim(self, stub: Path, item: SummaryItem, entry: AutosummaryEntry) -> bool:
+        """Reserve ``stub`` for ``item``; False when another source module has it."""
+        first = self._written.setdefault(stub, item.source_module_name)
+        if first == item.source_module_name:
+            return True
+        logger.warning(
+            "%s %s and %s are both documented as %s; the stub page %s is written for "
+            "%s only.",
+            _LOG_PREFIX,
+            first,
+            item.source_module_name,
+            item.qualified_name,
+            stub,
+            first,
+            location=entry.document,
+            type="cython",
+            subtype="autosummary",
+        )
+        return False
+
     def _resolve(self, entry: AutosummaryEntry) -> SummaryItem | None:
         """Resolve a name as its table does: module option, current module, absolute."""
         summary = summarize(
@@ -364,6 +391,7 @@ class _Generator:
             class_content=get_class_content(self.app),
             docstring_signature=get_docstring_signature(self.app),
             inherit_docstrings=get_inherit_docstrings(self.app),
+            module_aliases=self.module_aliases,
         )
         for issue in summary.issues:
             logger.warning(
@@ -398,9 +426,13 @@ class _Generator:
             "objname": objname,
             "name": fullname.rsplit(".", maxsplit=1)[-1],
             "objtype": item.directive_kind,
+            # The module whose sources are parsed: ``module`` unless it has an alias.
+            "source_module": item.source_module_name or module,
         }
         if item.directive_kind == "module":
-            context.update(self._module_context(fullname, entry.recursive))
+            context.update(
+                self._module_context(item.source_module_name or fullname, entry.recursive)
+            )
         elif item.directive_kind in ("class", "exception"):
             context.update(self._class_context(fullname))
         return context
@@ -445,6 +477,7 @@ class _Generator:
             self.search_paths,
             skip=self._skip,
             inherit_docstrings=get_inherit_docstrings(self.app),
+            module_aliases=self.module_aliases,
         )
         self._log_issues(members.issues)
         context: dict[str, Any] = {

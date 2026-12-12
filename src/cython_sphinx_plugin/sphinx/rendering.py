@@ -106,6 +106,9 @@ class Rendering:
     source_roots: tuple[Path, ...] = ()
     # Imported names and the qualified names they stand for, for signature type links.
     type_imports: Mapping[str, str] = field(default_factory=dict)
+    # ``(public module, source module)`` when ``cython_module_aliases`` renamed the
+    # module: every object then gets its source name as ``:canonical:``.
+    canonical_prefix: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -439,6 +442,7 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        self._canonical_option(declaration, options)
         self._source_options(declaration, options)
         self._type_options(declaration, prepared, options)
         for marker in declaration.markers:
@@ -467,6 +471,21 @@ class DeclarationRenderer:
             )
         for flag in self._rendering.index_flags:
             self._generated.append(f"{options}:{flag}:", source, declaration.line)
+
+    def _canonical_option(self, declaration: Declaration, options: str) -> None:
+        """Append the source name of an object renamed by ``cython_module_aliases``."""
+        prefix = self._rendering.canonical_prefix
+        if prefix is None:
+            return
+        public, source = prefix
+        name = declaration.qualified_name
+        if not name.startswith(public + "."):
+            return
+        canonical = source + name[len(public) :]
+        self._generated.append(
+            f"{options}:canonical: {canonical}", str(declaration.source_path), declaration.line
+        )
+        logger.debug("Canonical name of %s: %s", name, canonical)
 
     def _source_options(self, declaration: Declaration, options: str) -> None:
         """Append the hidden options that give the object its ``[source]`` link."""

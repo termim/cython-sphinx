@@ -201,6 +201,16 @@ def register_config(app: Sphinx) -> None:
         ),
     )
     app.add_config_value(
+        "cython_module_aliases",
+        {},
+        "env",
+        types=(dict,),
+        description=(
+            "Map source module names to the public module names they are "
+            "documented under."
+        ),
+    )
+    app.add_config_value(
         "cython_viewcode",
         None,
         "env",
@@ -218,6 +228,7 @@ def register_config(app: Sphinx) -> None:
     app.connect("config-inited", _validate_autodoc_settings)
     app.connect("config-inited", _validate_autosummary_settings)
     app.connect("config-inited", _validate_type_aliases)
+    app.connect("config-inited", _validate_module_aliases)
     app.connect("config-inited", _validate_viewcode)
 
 
@@ -269,6 +280,9 @@ def _validate_autosummary_settings(app: Sphinx, config: Config) -> None:
 
 
 _TYPE_ALIASES_MESSAGE = "cython_type_aliases must map names to strings; it is ignored."
+_MODULE_ALIASES_MESSAGE = (
+    "cython_module_aliases must map module names to module names; it is ignored."
+)
 _VIEWCODE_MESSAGE = "cython_viewcode must be True, False or None; source links are off."
 
 
@@ -283,6 +297,20 @@ def _validate_type_aliases(app: Sphinx, config: Config) -> None:
             subtype="config",
         )
     logger.debug("Effective Cython type aliases: %r", get_type_aliases(app))
+
+
+def _validate_module_aliases(app: Sphinx, config: Config) -> None:
+    """Report a ``cython_module_aliases`` that is not a module name map, at ``conf.py``."""
+    value = config.cython_module_aliases
+    if not _is_module_name_mapping(value):
+        logger.warning(
+            _MODULE_ALIASES_MESSAGE,
+            location=_config_location(app, "cython_module_aliases"),
+            type="cython",
+            subtype="config",
+        )
+        return
+    logger.debug("Cython module aliases: %r", value)
 
 
 def _validate_viewcode(app: Sphinx, config: Config) -> None:
@@ -338,6 +366,40 @@ def get_type_aliases(app: Sphinx) -> dict[str, str]:
         return {}
     logger.debug("Type aliases from %s: %r", source, value)
     return dict(value)
+
+
+def get_module_aliases(app: Sphinx) -> dict[str, str]:
+    """Return ``cython_module_aliases`` as a new dict; ``{}`` when it is invalid.
+
+    Entries that map a module to itself change nothing and are left out.
+    """
+    value = app.config.cython_module_aliases
+    if not _is_module_name_mapping(value):
+        logger.debug("Cython module aliases ignored: %r", value)
+        return {}
+    aliases: dict[str, str] = {}
+    for source, public in value.items():
+        if source == public:
+            logger.debug(
+                "Cython module alias %s -> %s changes nothing; dropped", source, public
+            )
+            continue
+        aliases[source] = public
+    return aliases
+
+
+def _is_module_name_mapping(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        _is_dotted_name(key) and _is_dotted_name(item) for key, item in value.items()
+    )
+
+
+def _is_dotted_name(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and bool(name)
+        and all(part.isidentifier() for part in name.split("."))
+    )
 
 
 def _is_string_mapping(value: object) -> bool:

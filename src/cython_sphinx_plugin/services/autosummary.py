@@ -24,6 +24,12 @@ from cython_sphinx_plugin.services.cython_documentation_service import (
     document_cython_module,
 )
 from cython_sphinx_plugin.services.inheritance import is_c_type, is_class, short_name
+from cython_sphinx_plugin.services.module_aliases import (
+    ModuleAliases,
+    apply_module_aliases,
+    public_name,
+    source_modules,
+)
 from cython_sphinx_plugin.services.source_resolver import (
     ResolutionIssue,
     SourceSearchPaths,
@@ -64,6 +70,8 @@ class SummaryItem:
 
     ``parameters`` is the untyped parameter list without parentheses; ``None`` when
     the item has no signature. ``declaration`` is ``None`` for a module item.
+    ``module_name`` is public (``cython_module_aliases``); ``source_module_name`` is
+    the module whose sources were parsed, the same name when it has no alias.
     """
 
     display_name: str
@@ -74,6 +82,7 @@ class SummaryItem:
     docstring: str | None
     parameters: str | None
     declaration: Declaration | None
+    source_module_name: str = ""
 
 
 # Decides whether a member is listed: True drops it, False lists it as public even
@@ -169,14 +178,23 @@ def summarize(
     class_content: ClassContent = "class",
     docstring_signature: bool = True,
     inherit_docstrings: bool = True,
+    module_aliases: ModuleAliases | None = None,
 ) -> Summary:
-    """Resolve each name against ``module``, then ``current_module``, then as absolute."""
-    lookup = _ModuleLookup(search_paths, inherit_docstrings=inherit_docstrings)
+    """Resolve each name against ``module``, then ``current_module``, then as absolute.
+
+    With ``module_aliases``, names are found by their public or their source path and
+    listed under the public one.
+    """
+    aliases = module_aliases or {}
+    lookup = _ModuleLookup(
+        search_paths, inherit_docstrings=inherit_docstrings, module_aliases=aliases
+    )
     prefixes = [prefix for prefix in (module, current_module) if prefix] + [None]
     items: list[SummaryItem] = []
     issues: list[ResolutionIssue] = []
     for name in names:
         display_name, bare = _display_name(name)
+        display_name = public_name(display_name, aliases)
         logger.debug("Summarizing %r (prefixes: %s)", name, prefixes)
         found = None
         for prefix in prefixes:
@@ -231,32 +249,53 @@ def _tried(bare: str, prefixes: list[str | None]) -> list[str]:
 class _ModuleLookup:
     """Parse each module at most once and find declarations by qualified name."""
 
-    def __init__(self, search_paths: SourceSearchPaths, *, inherit_docstrings: bool) -> None:
+    def __init__(
+        self,
+        search_paths: SourceSearchPaths,
+        *,
+        inherit_docstrings: bool,
+        module_aliases: ModuleAliases | None = None,
+    ) -> None:
         self._search_paths = search_paths
         self._inherit_docstrings = inherit_docstrings
+        self._aliases: ModuleAliases = module_aliases or {}
+        # By source module name; the documentation is renamed to the public module.
         self._documented: dict[str, CythonDocumentation] = {}
         self._used: dict[str, CythonDocumentation] = {}
 
     def find(
         self, full_name: str
     ) -> tuple[CythonDocumentation, Declaration | None] | None:
-        """Return the module documentation and the declaration (None: the module)."""
+        """Return the module documentation and the declaration (None: the module).
+
+        Each module prefix is tried as the public name of its source modules first,
+        then as a source module itself.
+        """
         if not _is_dotted_name(full_name):
             return None
         parts = full_name.split(".")
         for end in range(len(parts), 0, -1):
             module_name = ".".join(parts[:end])
-            documentation = self._document(module_name)
-            if documentation.sources is None:
-                continue
-            if end == len(parts):
-                self._used[module_name] = documentation
-                return documentation, None
-            declaration = _declaration(documentation, full_name)
-            if declaration is not None:
-                self._used[module_name] = documentation
-                return documentation, declaration
-            logger.debug("%s is not declared in module %s", full_name, module_name)
+            sources = source_modules(module_name, self._aliases)
+            for source in dict.fromkeys([*sources, module_name]):
+                documentation = self._document(source)
+                if documentation.sources is None:
+                    continue
+                if end == len(parts):
+                    self._used[source] = documentation
+                    return documentation, None
+                public_full = documentation.module_name + full_name[len(module_name) :]
+                declaration = _declaration(documentation, public_full)
+                logger.debug(
+                    "%s as %s in source module %s: %s",
+                    full_name,
+                    public_full,
+                    source,
+                    "found" if declaration is not None else "not declared",
+                )
+                if declaration is not None:
+                    self._used[source] = documentation
+                    return documentation, declaration
         return None
 
     def sources(self) -> tuple[Path, ...]:
@@ -268,11 +307,14 @@ class _ModuleLookup:
     def _document(self, module_name: str) -> CythonDocumentation:
         documentation = self._documented.get(module_name)
         if documentation is None:
-            documentation = document_cython_module(
-                module_name,
-                self._search_paths,
-                options=_LOOKUP_OPTIONS,
-                inherit_docstrings=self._inherit_docstrings,
+            documentation = apply_module_aliases(
+                document_cython_module(
+                    module_name,
+                    self._search_paths,
+                    options=_LOOKUP_OPTIONS,
+                    inherit_docstrings=self._inherit_docstrings,
+                ),
+                self._aliases,
             )
             logger.debug(
                 "Module candidate %s: resolved=%s, %d entries",
@@ -303,6 +345,7 @@ def _item(
     docstring_signature: bool,
 ) -> SummaryItem:
     module_name = documentation.module_name
+    source_module_name = documentation.source_module_name or module_name
     if declaration is None:
         return SummaryItem(
             display_name=display_name,
@@ -313,6 +356,7 @@ def _item(
             docstring=documentation.module_docstring,
             parameters=None,
             declaration=None,
+            source_module_name=source_module_name,
         )
     members = dict(documentation.class_members).get(declaration.qualified_name, ())
     docstring = _docstring(declaration, members, class_content)
@@ -336,6 +380,7 @@ def _item(
         docstring=docstring,
         parameters=parameters,
         declaration=declaration,
+        source_module_name=source_module_name,
     )
 
 
@@ -463,9 +508,12 @@ def class_members(
     *,
     skip: SkipMember | None = None,
     inherit_docstrings: bool = True,
+    module_aliases: ModuleAliases | None = None,
 ) -> ClassMembers:
     """List a class's methods and attributes, own and inherited."""
-    lookup = _ModuleLookup(search_paths, inherit_docstrings=inherit_docstrings)
+    lookup = _ModuleLookup(
+        search_paths, inherit_docstrings=inherit_docstrings, module_aliases=module_aliases
+    )
     found = lookup.find(class_name)
     if found is None or found[1] is None:
         logger.debug("No Cython class found for %s", class_name)
@@ -479,11 +527,12 @@ def class_members(
                 ),
             ),
         )
-    documentation, _ = found
+    documentation, class_declaration = found
     entries = [
         entry
         for entry in documentation.entries
-        if entry.declaration.member_parent == class_name and entry.skip_reason != "extern"
+        if entry.declaration.member_parent == class_declaration.qualified_name
+        and entry.skip_reason != "extern"
     ]
     # Inherited copies come first; keep one declaration per name, the own one last.
     by_name = {short_name(entry.declaration.qualified_name): entry for entry in entries}

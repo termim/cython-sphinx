@@ -1,6 +1,6 @@
 {{ fullname | escape | underline }}
 
-.. cython:automodule:: {{ fullname }}
+.. cython:automodule:: {{ source_module }}
 
 {% block attributes %}
 {%- if attributes %}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Literal
@@ -32,6 +32,7 @@ from cython_sphinx_plugin.services.inheritance import (
     unresolved_base_issue,
 )
 from cython_sphinx_plugin.services.imported_members import imported_declarations
+from cython_sphinx_plugin.services.module_aliases import source_modules
 from cython_sphinx_plugin.services.source_resolver import (
     ModuleResolution,
     ModuleSources,
@@ -169,6 +170,9 @@ class CythonDocumentation:
     module_all: tuple[str, ...] | None = None
     # Names the module binds with ``from m import X`` / ``from m cimport X``.
     imports: tuple[ImportedName, ...] = ()
+    # The module whose sources were parsed, when the documentation is renamed to a
+    # public module by ``cython_module_aliases``; None when not renamed.
+    source_module_name: str | None = None
 
 
 def document_cython_module(
@@ -262,16 +266,21 @@ def document_cython_object(
     module_name: str | None = None,
     options: MemberOptions | None = None,
     inherit_docstrings: bool = True,
+    module_aliases: Mapping[str, str] | None = None,
 ) -> CythonDocumentation:
     """Resolve the module of one class, method, or function and select it.
 
-    Without ``options`` only the target itself is selected.
+    Without ``options`` only the target itself is selected. With ``module_aliases``,
+    a public module name also finds the object in a source module that declares it;
+    the result stays in source names.
     """
     options = options or MemberOptions()
     if object_kind not in _OBJECT_COMPONENTS:
         raise ValueError(f"Unsupported Cython object kind: {object_kind!r}")
 
-    lookup = _resolve_object_module(target, search_paths, object_kind, module_name)
+    lookup = _resolve_object_module(
+        target, search_paths, object_kind, module_name, module_aliases or {}
+    )
     resolution = lookup.resolution
     if resolution is None or resolution.sources is None:
         return _unresolved_documentation(lookup.qualified_target, lookup.issues)
@@ -1100,6 +1109,7 @@ def _resolve_object_module(
     search_paths: SourceSearchPaths,
     object_kind: ObjectKind,
     module_name: str | None,
+    module_aliases: Mapping[str, str],
 ) -> _ObjectLookup:
     qualified_target = _qualify_target(target, module_name)
     invalid = [
@@ -1150,6 +1160,11 @@ def _resolve_object_module(
 
     tried: list[str] = []
     for candidate in candidates:
+        found = _aliased_object_module(
+            candidate, qualified_target, search_paths, module_aliases
+        )
+        if found is not None:
+            return found
         resolution = resolve_module_source(candidate, search_paths)
         tried.append(candidate)
         codes = [issue.code for issue in resolution.issues]
@@ -1186,6 +1201,40 @@ def _resolve_object_module(
             ),
         ),
     )
+
+
+def _aliased_object_module(
+    candidate: str,
+    qualified_target: str,
+    search_paths: SourceSearchPaths,
+    module_aliases: Mapping[str, str],
+) -> _ObjectLookup | None:
+    """Look ``qualified_target`` up in the source modules behind a public ``candidate``.
+
+    A source module is chosen only when it declares the target, renamed to its source
+    module; the lookup then works in source names.
+    """
+    for source in source_modules(candidate, module_aliases):
+        source_target = source + qualified_target[len(candidate) :]
+        resolution = resolve_module_source(source, search_paths)
+        if resolution.sources is None:
+            logger.debug("Alias candidate %s of %s has no sources", source, candidate)
+            continue
+        parsed = parse_module_sources(resolution.sources, resolution.include_dirs)
+        declares = any(
+            declaration.qualified_name == source_target
+            for declaration in parsed.declarations
+        )
+        logger.debug(
+            "Alias candidate %s of %s declares %s: %s",
+            source,
+            candidate,
+            source_target,
+            declares,
+        )
+        if declares:
+            return _ObjectLookup(source_target, resolution, resolution.issues)
+    return None
 
 
 def _qualify_target(target: str, module_name: str | None) -> str:
