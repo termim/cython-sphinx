@@ -278,9 +278,9 @@ Python domain does:
 
 ```text
 static def package.Plugin.describe()
-classmethod def package.Plugin.create(cls)
-abstractmethod def package.Plugin.run(self, data)
-final cdef long package.Counter.add(Counter self, long count) except *
+classmethod def package.Plugin.create()
+abstractmethod def package.Plugin.run(data)
+final cdef long package.Counter.add(long count)
 abstract property package.Plugin.name
 final class package.Upper
 ```
@@ -298,9 +298,9 @@ final class package.Upper
 - `@cython.final` marks a `cdef class` or a `cdef` method. Cython allows a final `cpdef`
   method only in a final class; a method of a final class is not marked itself, because
   the class carries the marker.
-- `async def` keeps its keyword in the signature: `async def package.Client.fetch(self)`.
-- Methods keep their `self` or `cls` parameter, unlike autodoc. For `cdef` and `cpdef`
-  methods it shows the C type of `self` (`cpdef double norm(Point self)`).
+- `async def` keeps its keyword in the signature: `async def package.Client.fetch()`.
+- Methods leave out their `self` or `cls` parameter, as autodoc does, also for `cdef`
+  and `cpdef` methods (`cpdef double norm()`). A static method keeps its first parameter.
 - The prefix is shown only; event handlers, link targets, and the inventory see the
   signature without it.
 
@@ -407,8 +407,8 @@ docstring is public when its base's docstring has `:meta public:`.
 
 ### Class Signature
 
-The class signature shows the constructor's parameters without the first one (`self`
-or `cls`, typed or not): `cdef class package.shapes.Box(width, height=1)`.
+The class signature shows the constructor's parameters without its `self` or `cls`,
+as every method signature does: `cdef class package.shapes.Box(width, height=1)`.
 
 | Class kind     | Constructor, first found     |
 | -------------- | ---------------------------- |
@@ -448,7 +448,8 @@ cpdef double area(self):
     Return the area."""
 ```
 
-The rendered signature keeps the declaration's keyword and qualified name:
+The rendered signature keeps the declaration's keyword and qualified name, and the
+line's parameters as written, `self` included:
 `cpdef package.shapes.Shape.area(self) -> double`. Its target does not change. A line
 naming another object, or without parentheses, is left in the docstring. Set
 `cython_docstring_signature = False` to keep docstrings as written.
@@ -524,6 +525,37 @@ Use `qualified` or `short` for the global setting or directive option. Short dis
 changes only the visible label: declarations keep fully qualified targets, and
 cross-references should continue to use names such as `package.geometry.Point.distance`.
 
+### Signatures as Written
+
+Signatures show each parameter's type, name, and default, and the `except`, `noexcept`,
+and `nogil` clauses, as the source writes them, read from the function header:
+
+```cython
+cdef class Connection:
+    cpdef bulk_copy(self, table_name, elements, column_ids=None, batch_size=1000):
+        ...
+
+cdef double scale(double value, double factor=1 << 3) except? -1.0 nogil:
+    ...
+```
+
+is shown as `cpdef package.db.Connection.bulk_copy(table_name, elements,
+column_ids=None, batch_size=1000)` and `cdef double package.db.scale(double value,
+double factor=1 << 3) except? -1.0 nogil`.
+
+- No `except` clause is added that the source does not write, and an untyped `cpdef`
+  parameter or return value shows no type.
+- A default is shown as written: `None`, `1 << 3`, `(1, 2)`, `dict()`, and string
+  quotes stay as they are.
+- `not None` and `or None` after a parameter are not shown.
+- When both the `.pxd` and the `.pyx` declare a function, types and names come from the
+  `.pxd`. A `.pxd` default written `=*` or `=?` shows the `.pyx` default, or `...` when
+  there is no implementation, as for a `cdef extern` function.
+- A C return type is separated from the name by a space, so a pointer return reads
+  `cdef char * package.db.name(char *s)`.
+- Methods leave out `self` and `cls` (see Method Kinds).
+- A header that cannot be read keeps the spelling of Cython's analysed types.
+
 ### Type Hints
 
 `cython_typehints` (or `autodoc_typehints`) moves types out of signatures, as autodoc
@@ -569,7 +601,8 @@ def ratio(part, whole):  # type: (float, float) -> float
 ```
 
 is shown as `def package.measure.ratio(part: float, whole: float) -> float`. Annotations
-win over a type comment; a method's comment may leave out `self` or `cls`; a comment with
+win over a type comment; a method's comment may leave out `self` or `cls`, which the
+signature does not show; a comment with
 the wrong number of types gives only the return type; `# type: ignore` and malformed
 comments are ignored.
 
@@ -656,7 +689,7 @@ included), Python classes and exceptions. For example, this signature renders wi
 `Point`s linked to `geometry.Point`:
 
 ```text
-cpdef double geometry.distance(Point a, Point b) except *
+cpdef double geometry.distance(Point a, Point b)
 ```
 
 A short name is looked up in this order:

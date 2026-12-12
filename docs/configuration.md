@@ -170,7 +170,8 @@ shown as `RATIO = 0.5`.
 
 Every written type is a hint: Python annotations and the Cython types of parameters and
 return values (`double value`, `Point p`, `-> str`). A class takes the types of its
-constructor parameters and has no return type; a method's `self` or `cls` gets no field;
+constructor parameters and has no return type; a method's `self` or `cls` is not part of
+its signature and gets no field;
 `void` is no return type.
 
 | `cython_typehints_description_target` | Fields added                                                                                       |

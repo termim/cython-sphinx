@@ -51,7 +51,7 @@ def setup(app):
 - `lines` is the docstring split into lines, with its indentation removed as autodoc
   does.
 - `signature` is the full Cython signature written to the page, such as
-  `cpdef double package.geometry.distance(Point a, Point b) except *`. With
+  `cpdef double package.geometry.distance(Point a, Point b)`. With
   `cython_typehints = "description"` or `"none"` it is the signature without types. A
   class signature includes the constructor parameters; a signature read from the
   docstring is passed as rendered, once per signature line.
@@ -96,7 +96,8 @@ For a signature, the first string a `cython-process-signature` handler returns r
 the signature. Then, when `cython_autodoc_events` is `True`, `autodoc-process-signature`
 is emitted with autodoc's arguments `app, what, name, obj, options, args, retann`: `obj`
 is `None`, `args` is the parameter list with its parentheses (`"(x: float)"`, or `None`
-for a declaration without one), and `retann` is the text after `->`, else `""`. The
+for a declaration without one), without a method's `self` or `cls` as with autodoc, and
+`retann` is the text after `->`, else `""`. The
 Cython return type of a `cdef` or `cpdef` function is part of the signature before the
 name, not a `retann`. The first `(args, retann)` pair a handler returns is applied; a
 return annotation is added only to a `def` or class signature.

@@ -268,8 +268,9 @@ The ``plugins`` module has static, class and abstract methods, a final class, a 
 .. literalinclude:: example/plugins.pyx
    :language: cython
 
-Signatures show the kind of each method, as the Python domain does. Methods keep their
-``self`` or ``cls`` parameter, which for ``cdef`` and ``cpdef`` methods shows its type.
+Signatures show the kind of each method, as the Python domain does. Methods leave out
+their ``self`` or ``cls`` parameter, as autodoc does; static methods keep their first
+parameter.
 ``register`` is documented as a decorator with ``cython:autodecorator``:
 
 .. code-block:: rst
