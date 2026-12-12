@@ -74,23 +74,40 @@ def assert_sphinx_success(result: subprocess.CompletedProcess[str]) -> None:
     )
 
 
+_SIGNATURE = re.compile(r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', re.DOTALL)
+_SOURCE_LINK = re.compile(r'<a [^>]*><span class="viewcode-link">.*?</span></a>', re.DOTALL)
+_INTERNAL_LINK = re.compile(
+    r'<a class="reference internal" href="[^"]*" title="([^"]*)">(.*?)</a>', re.DOTALL
+)
+
+
+def _signature_text(signature: str) -> str:
+    """Return the plain text of one signature's HTML, without its header links."""
+    return (
+        html.unescape(re.sub(r"<[^>]+>", "", _SOURCE_LINK.sub("", signature)))
+        .rstrip("¶ \n")
+        .strip()
+    )
+
+
 def cython_signatures(page_html: str) -> list[str]:
     """Return the text of every rendered Cython signature, without the header link.
 
     A ``[source]`` link is dropped too; it is not part of the signature.
     """
-    signatures = re.findall(
-        r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', page_html, re.DOTALL
-    )
-    return [
-        html.unescape(re.sub(r"<[^>]+>", "", _SOURCE_LINK.sub("", signature)))
-        .rstrip("¶ \n")
-        .strip()
-        for signature in signatures
-    ]
+    return [_signature_text(signature) for signature in _SIGNATURE.findall(page_html)]
 
 
-_SOURCE_LINK = re.compile(r'<a [^>]*><span class="viewcode-link">.*?</span></a>', re.DOTALL)
+def cython_signature_links(page_html: str) -> dict[str, list[tuple[str, str]]]:
+    """Map each Cython signature's text to its type links as (text, title) pairs."""
+    links: dict[str, list[tuple[str, str]]] = {}
+    for signature in _SIGNATURE.findall(page_html):
+        pairs = links.setdefault(_signature_text(signature), [])
+        for title, inner in _INTERNAL_LINK.findall(signature):
+            if "viewcode-link" in inner:
+                continue
+            pairs.append((html.unescape(re.sub(r"<[^>]+>", "", inner)), html.unescape(title)))
+    return links
 
 
 def cython_reference_types(page_html: str) -> set[str]:
@@ -98,11 +115,13 @@ def cython_reference_types(page_html: str) -> set[str]:
 
     Only reference links count: every signature also carries a ``headerlink`` permalink to
     its own ``#cython-<type>-<hash>`` anchor, which would match without any reference.
+    Links inside Cython signatures (linked types) are not counted; use
+    ``cython_signature_links``.
     """
     return set(
         re.findall(
             r'<a class="reference internal" href="[^"#]*#cython-([a-z]+)-[0-9a-f]+"',
-            page_html,
+            _SIGNATURE.sub("", page_html),
         )
     )
 

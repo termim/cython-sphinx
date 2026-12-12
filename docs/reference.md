@@ -212,6 +212,12 @@ internal `source-file`, `source-lines` (`<first>-<last>`) and `source-page` opti
 description records the object's source block and adds a `[source]` link to its
 signature.
 
+Type names in a signature link to the documented types. Two internal options tell the
+description where to look them up. `type-imports` is a JSON object that maps names bound
+by `from m cimport X` or `from m import X` to qualified names. `type-scope` is the
+qualified name whose prefixes are searched for short names; it defaults to the object's
+parent.
+
 ## `cython` Domain Roles
 
 | Role                | Resolves to                                                                                                                          | Example                                               | Details                                 |
