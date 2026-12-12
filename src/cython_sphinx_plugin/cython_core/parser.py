@@ -36,6 +36,7 @@ from cython_sphinx_plugin.cython_core.doc_comments import (
     DocComments,
     read_doc_comments,
 )
+from cython_sphinx_plugin.cython_core.source_blocks import SourceBlocks, read_source_blocks
 from cython_sphinx_plugin.cython_core.model import (
     DECLARATION_KINDS,
     DECLARATION_MARKERS,
@@ -144,6 +145,7 @@ def parse_module_sources(
     module_all, imports = _module_names_of_files(
         parsed_files, sources.pyx_path, sources.pxd_path, sources.module_name
     )
+    declarations = _with_source_spans(declarations)
     counts = _count_declarations(declarations)
     source_files = set(source_paths)
     for parsed in parsed_files.values():
@@ -2328,6 +2330,23 @@ def _context_source_files(context: Any, primary_source: Path) -> tuple[Path, ...
         if source_path is not None:
             source_files.add(source_path)
     return tuple(sorted(source_files))
+
+
+def _with_source_spans(declarations: list[Declaration]) -> list[Declaration]:
+    """Add the source span of each declaration, reading each file once."""
+    blocks: dict[Path, SourceBlocks] = {}
+    result: list[Declaration] = []
+    for declaration in declarations:
+        path = declaration.source_path
+        if path not in blocks:
+            blocks[path] = read_source_blocks(path)
+            logger.debug("Reading source spans of declarations from %s", path)
+        span = blocks[path].span(declaration.line)
+        result.append(replace(declaration, source_span=span))
+    logger.debug(
+        "Source spans of %d declaration(s) from %d file(s)", len(result), len(blocks)
+    )
+    return result
 
 
 def _count_declarations(

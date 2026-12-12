@@ -101,6 +101,7 @@ class Declaration:
     the member types of a fused type.
     ``markers`` names a method's kind and finality, or a class's finality, in
     ``DECLARATION_MARKERS`` order.
+    ``source_span`` is the declaration's block in ``source_path``, for source links.
     """
 
     qualified_name: str
@@ -124,6 +125,9 @@ class Declaration:
     markers: tuple[DeclarationMarker, ...] = field(default=(), repr=False)
     # The signatures of a function's ``typing.overload`` stubs, in source order.
     overloads: tuple[Overload, ...] = field(default=(), repr=False)
+    # The first and last 1-based lines of the declaration's source block: decorators,
+    # the header, and an indented body or continued lines; None when not read.
+    source_span: tuple[int, int] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
