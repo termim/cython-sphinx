@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import ast
-import io
 import logging
 import re
 import tokenize
 from dataclasses import dataclass
 from pathlib import Path
+
+from cython_sphinx_plugin.cython_core.assignment_text import read_source_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -42,17 +43,10 @@ class TypeComments:
 
 def read_type_comments(source_path: Path) -> TypeComments:
     """Return the function type comments of ``source_path``; never raise for bad input."""
-    try:
-        with tokenize.open(source_path) as stream:
-            text = stream.read()
-    except (OSError, UnicodeError, SyntaxError) as error:
-        logger.debug("No type comments for %s: %s", source_path, error)
+    source = read_source_tokens(source_path, "type comments")
+    if source is None:
         return TypeComments()
-    try:
-        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except (tokenize.TokenError, SyntaxError) as error:
-        logger.debug("Cannot tokenize %s for type comments: %s", source_path, error)
-        return TypeComments()
+    _, tokens = source
 
     found: list[tuple[int, str, TypeComment]] = []
     for index, token in enumerate(tokens[:-1]):

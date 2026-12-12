@@ -52,6 +52,7 @@ from cython_sphinx_plugin.sphinx.config import (
     get_inherit_docstrings,
     get_source_search_paths,
     get_typehints,
+    get_type_aliases,
     get_typehints_description_target,
 )
 from cython_sphinx_plugin.sphinx.events import (
@@ -448,6 +449,7 @@ class _ParserBackedDirective(SphinxDirective):
             docstring_signature=get_docstring_signature(app),
             typehints=get_typehints(app),
             typehints_target=get_typehints_description_target(app),
+            type_aliases=get_type_aliases(app),
             no_value="no-value" in effective,
             annotation=annotation,
             show_inheritance=member_options.show_inheritance,

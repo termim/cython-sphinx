@@ -62,19 +62,33 @@ class _LogicalLine:
     newline_row: int
 
 
-def read_assignment_texts(source_path: Path) -> AssignmentTexts:
-    """Return the assignment texts of ``source_path``; never raise for bad input."""
+def read_source_tokens(
+    source_path: Path, purpose: str
+) -> tuple[str, list[tokenize.TokenInfo]] | None:
+    """Return the text and tokens of ``source_path``, or None (logged) when unreadable.
+
+    ``purpose`` names what the tokens are read for, in the debug messages.
+    """
     try:
         with tokenize.open(source_path) as stream:
             text = stream.read()
     except (OSError, UnicodeError, SyntaxError) as error:
-        logger.debug("No assignment texts for %s: %s", source_path, error)
-        return AssignmentTexts()
+        logger.debug("No %s for %s: %s", purpose, source_path, error)
+        return None
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, SyntaxError) as error:
-        logger.debug("Cannot tokenize %s for assignment texts: %s", source_path, error)
+        logger.debug("Cannot tokenize %s for %s: %s", source_path, purpose, error)
+        return None
+    return text, tokens
+
+
+def read_assignment_texts(source_path: Path) -> AssignmentTexts:
+    """Return the assignment texts of ``source_path``; never raise for bad input."""
+    source = read_source_tokens(source_path, "assignment texts")
+    if source is None:
         return AssignmentTexts()
+    text, tokens = source
 
     lines = text.splitlines()
     logical_lines = _logical_lines(tokens)

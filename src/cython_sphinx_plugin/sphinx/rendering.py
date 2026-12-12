@@ -31,6 +31,7 @@ from cython_sphinx_plugin.services.inheritance import (
     is_class,
     short_name,
 )
+from cython_sphinx_plugin.services.type_aliases import apply_type_aliases
 from cython_sphinx_plugin.services.type_hints import declaration_type_hints
 from cython_sphinx_plugin.sphinx.domains import split_name_part
 from cython_sphinx_plugin.sphinx.events import (
@@ -94,6 +95,8 @@ class Rendering:
     # The object type of the content target when it differs from its kind:
     # ``decorator`` for ``cython:autodecorator``.
     target_object_type: str | None = None
+    # ``cython_type_aliases``: names in Python annotations and the text shown for them.
+    type_aliases: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -136,6 +139,9 @@ class DeclarationRenderer:
 
         def render(parent: str | None, indent: str) -> None:
             for entry in children.get(parent, ()):
+                aliased = apply_type_aliases(entry.declaration, self._rendering.type_aliases)
+                if aliased is not entry.declaration:
+                    entry = replace(entry, declaration=aliased)
                 declaration = entry.declaration
                 logger.debug(
                     "Rendering %s at nesting depth %d",
@@ -317,7 +323,11 @@ class DeclarationRenderer:
         mode = self._rendering.typehints
         if mode not in ("description", "both"):
             return None
-        members = self._rendering.class_members.get(declaration.qualified_name, ())
+        aliases = self._rendering.type_aliases
+        members = tuple(
+            apply_type_aliases(member, aliases)
+            for member in self._rendering.class_members.get(declaration.qualified_name, ())
+        )
         hints = declaration_type_hints(declaration, members)
         if hints is None:
             return None

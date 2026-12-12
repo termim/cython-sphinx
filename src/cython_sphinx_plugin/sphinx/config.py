@@ -181,6 +181,16 @@ def register_config(app: Sphinx) -> None:
         types=(bool,),
         description="Start from autodoc_default_options and autodoc_member_order.",
     )
+    app.add_config_value(
+        "cython_type_aliases",
+        None,
+        "env",
+        types=(dict, type(None)),
+        description=(
+            "Map type names in Python annotations to the text shown; "
+            "defaults to autodoc_type_aliases."
+        ),
+    )
     for name, (_, _, _, description) in _AUTODOC_SETTINGS.items():
         app.add_config_value(name, None, "env", description=description)
     for name, (_, _, _, scope, description) in AUTOSUMMARY_SETTINGS.items():
@@ -188,6 +198,7 @@ def register_config(app: Sphinx) -> None:
     app.connect("config-inited", _validate_default_options)
     app.connect("config-inited", _validate_autodoc_settings)
     app.connect("config-inited", _validate_autosummary_settings)
+    app.connect("config-inited", _validate_type_aliases)
 
 
 def _validate_default_options(app: Sphinx, config: Config) -> None:
@@ -235,6 +246,46 @@ def _validate_autosummary_settings(app: Sphinx, config: Config) -> None:
             subtype="config",
         )
     logger.debug("Effective Cython autosummary settings: %r", get_autosummary_settings(app))
+
+
+_TYPE_ALIASES_MESSAGE = "cython_type_aliases must map names to strings; it is ignored."
+
+
+def _validate_type_aliases(app: Sphinx, config: Config) -> None:
+    """Report a ``cython_type_aliases`` with non-string entries once, at ``conf.py``."""
+    value = config.cython_type_aliases
+    if value is not None and not _is_string_mapping(value):
+        logger.warning(
+            _TYPE_ALIASES_MESSAGE,
+            location=_config_location(app, "cython_type_aliases"),
+            type="cython",
+            subtype="config",
+        )
+    logger.debug("Effective Cython type aliases: %r", get_type_aliases(app))
+
+
+def get_type_aliases(app: Sphinx) -> dict[str, str]:
+    """Return ``cython_type_aliases``, else ``autodoc_type_aliases``, else no aliases.
+
+    ``autodoc_type_aliases`` is used only when ``cython_inherit_autodoc_defaults`` is
+    on; a mapping with a non-string key or value is ignored.
+    """
+    value = app.config.cython_type_aliases
+    source = "cython"
+    if value is None and app.config.cython_inherit_autodoc_defaults:
+        value = _optional_config(app, "autodoc_type_aliases")
+        source = "autodoc"
+    if value is None or not _is_string_mapping(value):
+        logger.debug("Type aliases from %s ignored or unset: %r", source, value)
+        return {}
+    logger.debug("Type aliases from %s: %r", source, value)
+    return dict(value)
+
+
+def _is_string_mapping(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    )
 
 
 def get_autosummary_settings(app: Sphinx) -> AutosummarySettings:
