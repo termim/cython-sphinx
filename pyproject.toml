@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 license = "BSD-2-Clause"
 license-files = ["LICENSE"]
 dependencies = [
-    "Cython>3.0",
+    "Cython>=3.1",
     "Sphinx>=9.0.4",
 ]
 

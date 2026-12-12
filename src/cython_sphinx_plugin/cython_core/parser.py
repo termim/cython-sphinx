@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from Cython.Compiler import Main, Nodes, Options, Pipeline
+from Cython.Compiler import Main, Naming, Nodes, Options, Pipeline
 from Cython.Compiler.FusedNode import FusedCFuncDefNode
 from Cython.Compiler.Nodes import (
     CascadedAssignmentNode,
@@ -423,6 +423,11 @@ def _stage_name(stage: Any) -> str:
     return getattr(stage, "__name__", type(stage).__name__)
 
 
+def _is_fused_specialization(name: str) -> bool:
+    """Return whether ``name`` names one specialization of a fused function."""
+    return "[" in name or name.startswith(Naming.fused_func_prefix)
+
+
 def _declarations_from_scope(
     scope: Any,
     source_path: Path,
@@ -464,7 +469,7 @@ def _declarations_from_scope(
 
         if getattr(entry.type, "is_cfunction", False):
             for alternative in entry.all_alternatives():
-                if "[" in str(alternative.name):
+                if _is_fused_specialization(str(alternative.name)):
                     logger.debug("Skipping fused specialization %s", alternative.name)
                     continue
                 entry_path, line = _entry_location(alternative)
@@ -1021,7 +1026,8 @@ def _declarations_from_tree(
             return
         elif isinstance(node, FusedCFuncDefNode) and getattr(node, "node", None) is not None:
             # One declaration from the generic definition; its children are the
-            # specializations (``twice[int]``) and the ``__pyx_fused_cpdef`` dispatcher.
+            # specializations (``twice[int]`` on Cython 3.3, ``__pyx_fuse_0twice`` before)
+            # and the ``__pyx_fused_cpdef`` dispatcher.
             generic = node.node
             logger.debug(
                 "Documenting fused function %s once (%d specialization(s))",

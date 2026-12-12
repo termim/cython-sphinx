@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from support import assert_sphinx_success, build_sphinx, cython_signatures
 
 FUSED_PYX = (
@@ -103,3 +105,22 @@ def test_fused_rendering(make_sphinx_project) -> None:
     assert len([s for s in signatures if "f.twice" in s]) == 1, signatures
     assert "ctypedef fused f.num (int, double)" in signatures
     assert not any("__pyx" in s for s in signatures), signatures
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("twice[int]", True),
+        ("scale[double]", True),
+        ("__pyx_fuse_0twice", True),
+        ("__pyx_fuse_1scale", True),
+        ("twice", False),
+        ("__pyx_twice", False),
+    ],
+)
+def test_fused_specialization_names_on_every_supported_cython(
+    name: str, expected: bool
+) -> None:
+    from cython_sphinx_plugin.cython_core.parser import _is_fused_specialization
+
+    assert _is_fused_specialization(name) is expected
