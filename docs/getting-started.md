@@ -7,15 +7,25 @@
 The package declares these minimum runtime versions:
 
 | Component | Minimum |
-|-----------|---------|
-| Python | 3.11 |
-| Cython | >3.0 |
-| Sphinx | 9.0.4 |
+| --------- | ------- |
+| Python    | 3.11    |
+| Cython    | 3.1     |
+| Sphinx    | 9.0.4   |
 
-The implementation uses Cython compiler internals. It has been validated with
-Cython 3.3.2 and Sphinx 9.0.4 on Python 3.11, and with Cython 3.3.2 and
-Sphinx 9.1.1 on Python 3.12. Other versions are constrained by the declared
-dependencies, not by a broader compatibility guarantee.
+The implementation drives Cython compiler internals, so the supported range is the
+range tested in CI. Every push to `main`, every pull request, and every release tag runs
+the full test suite on these combinations:
+
+| Python | Cython       | Sphinx       | Purpose                            |
+| ------ | ------------ | ------------ | ---------------------------------- |
+| 3.11   | 3.1.0        | 9.0.4        | Declared minimums                  |
+| 3.12   | newest 3.2.x | newest 9.1.x | Previous Cython series             |
+| 3.11   | newest       | newest 9.0.x | Newest Cython on the oldest Python |
+| 3.15   | newest       | newest       | Newest releases                    |
+
+Cython 3.0 is not supported: the plugin uses compiler entry points added in
+Cython 3.1. Sphinx 9.1 needs Python 3.12 or later, and Sphinx 9.2 and later need
+Python 3.13 or later, so on Python 3.11 you get Sphinx 9.0.
 
 ## Install
 

@@ -13,7 +13,7 @@ compiling the documented modules. See `.ai-factory/DESCRIPTION.md` for details.
 
 - **Programming language:** Python 3.11+ (drives the Cython compiler; ships no compiled
   modules)
-- **Framework:** Sphinx >= 9.0.4 extension API; Cython > 3.0 compiler internals
+- **Framework:** Sphinx >= 9.0.4 extension API; Cython >= 3.1 compiler internals
 - **Database:** None
 - **ORM:** None
 
@@ -26,7 +26,7 @@ src/
     ├── cython_core/   # Cython compiler adapter (parser.py), #: doc comments (doc_comments.py), assignment values and docstrings (assignment_text.py), # type: comments (type_comments.py), Python data (python_data.py), signature text (signatures.py), source blocks (source_blocks.py), frozen records (model.py); no Sphinx imports
     ├── services/      # Source resolution, member selection (__all__, imported members), inheritance, class content, type hints, type aliases, default options, autosummary lookup and member lists; no Sphinx imports
     └── sphinx/        # setup(), config values, events, autocython directives, rendering, type hint fields, cython domain, cython:autosummary table and stub generation (templates/cython_autosummary/), [source] links and pages (source_links.py), type names in signatures (signature_types.py)
-tests/                 # Parser, signatures, module names, doc comments, assignment texts, Python data and its rendering, declaration kinds, method kinds, fused functions and types, overloads and type comments, type aliases, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events and autodoc bridges, the any role, decorator directives, directive and module options, class structure, module and kind directives, current module and cython:obj, autosummary service, table and stub generation, source blocks, source links and pages, signature types and links, Sphinx integration, package-build, publish-workflow tests
+tests/                 # Parser, signatures, module names, doc comments, assignment texts, Python data and its rendering, declaration kinds, method kinds, fused functions and types, overloads and type comments, type aliases, resolver, member filtering and module selection, inheritance, class content, type hints, option defaults, events and autodoc bridges, the any role, decorator directives, directive and module options, class structure, module and kind directives, current module and cython:obj, autosummary service, table and stub generation, source blocks, source links and pages, signature types and links, Sphinx integration, package-build, publish-workflow and tests-workflow tests
 docs/                  # MyST user guides, example.rst + example/ live autocython and autosummary sample (docs/_build/ and docs/generated/ are generated output)
 .github/workflows/     # tests, build, security, PyPI publish
 .ai-factory/           # AI Factory config, description, architecture, rules, plans
@@ -72,14 +72,14 @@ cython/, sphinx/, pymssql/  # Local untracked upstream checkouts used as referen
 | Document         | Path                       | Description                                 |
 | ---------------- | -------------------------- | ------------------------------------------- |
 | README           | `README.md`                | Project landing page                        |
-| Getting Started  | `docs/getting-started.md`  | Installation and first Sphinx setup         |
+| Getting Started  | `docs/getting-started.md`  | Requirements, installation, first setup     |
 | Configuration    | `docs/configuration.md`    | Source paths, default options, display      |
 | Using autocython | `docs/using-autocython.md` | Members, options, single objects, autodoc   |
 | Events           | `docs/events.md`           | Event handlers, autodoc bridge, napoleon    |
 | Live Example     | `docs/example.rst`         | Sample modules rendered by the directives   |
 | Diagnostics      | `docs/diagnostics.md`      | Parser messages and incremental rebuilds    |
 | Reference        | `docs/reference.md`        | Every option, role, and config value        |
-| Testing          | `docs/testing.md`          | Tests, builds, CI, versioning, and releases |
+| Testing          | `docs/testing.md`          | Tests, CI matrix, versioning, and releases  |
 
 ## AI Context Files
 

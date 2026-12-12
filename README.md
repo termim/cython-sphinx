@@ -9,7 +9,9 @@ that runtime introspection cannot show.
 
 ## Quick Start
 
-Requires Python 3.11 or later. Install the extension from PyPI:
+Requires Python 3.11, Cython 3.1, and Sphinx 9.0.4 or later; see the
+[tested combinations](https://cython-sphinx-plugin.readthedocs.io/en/latest/getting-started.html#requirements).
+Install the extension from PyPI:
 
 ```bash
 python -m pip install cython-sphinx-plugin

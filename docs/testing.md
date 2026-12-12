@@ -69,12 +69,30 @@ Run `make help` to list every target.
 
 GitHub Actions workflows live in `.github/workflows/`:
 
-| Workflow       | Trigger                               | What it checks                                                                                              |
-| -------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `tests.yml`    | Push to `main`, pull requests         | `pytest` with coverage on Python 3.11 and 3.15                                                              |
-| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                                                    |
-| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                                                       |
-| `publish.yml`  | Tag `v*`                              | Tests, build, a check that the built version matches the tag, publish to PyPI, then create a GitHub release |
+| Workflow       | Trigger                               | What it checks                                                                                                                 |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `tests.yml`    | Push to `main`, pull requests         | `pytest` on four Python, Cython and Sphinx combinations; coverage from the newest one                                          |
+| `build.yml`    | Push to `main`, pull requests         | Wheel and sdist build, and documentation build with `-W`                                                                       |
+| `security.yml` | Push to `main`, pull requests, weekly | `pip-audit`, Bandit scan of `src/`, dependency review                                                                          |
+| `publish.yml`  | Tag `v*`                              | Tests on the same matrix, build, a check that the built version matches the tag, publish to PyPI, then create a GitHub release |
+
+### Compatibility Matrix
+
+`tests.yml` and the test job of `publish.yml` share one matrix. Each entry installs
+the package with its `dev` extras and the entry's `pins`, prints the installed
+Python, Cython and Sphinx versions, and runs the suite. The `minimum` entry pins the
+minimums declared in `pyproject.toml`; `tests/test_tests_workflow.py` fails if the
+two drift apart or if the workflows' matrices differ. See
+[Getting Started](getting-started.md#requirements) for the combinations.
+
+To run one entry locally, use a separate virtual environment, for example the
+minimum one:
+
+```bash
+python3.11 -m venv /tmp/csp-min
+/tmp/csp-min/bin/python -m pip install -e ".[dev]" Cython==3.1.0 Sphinx==9.0.4
+/tmp/csp-min/bin/python -P -m pytest -n auto --dist loadfile
+```
 
 ## Versioning and Releases
 

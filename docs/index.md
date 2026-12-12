@@ -22,7 +22,8 @@ See the [Live Example](example.rst) for real output rendered by these docs.
 
 ## Quick Start
 
-Install the extension from PyPI (Python 3.11 or later):
+Install the extension from PyPI. It requires Python 3.11, Cython 3.1, and Sphinx 9.0.4 or
+later; see the [tested combinations](getting-started.md#requirements).
 
 ```bash
 python -m pip install cython-sphinx-plugin
