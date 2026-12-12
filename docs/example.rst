@@ -290,6 +290,31 @@ Signatures show the kind of each method, as the Python domain does. Methods keep
 
 Link to a decorator with ``:cython:deco:``: :cython:deco:`plugins.register`.
 
+Fused Types, Overloads, and Type Comments
+-----------------------------------------
+
+The ``measure`` module has a fused type, a function that uses it, overloaded signatures,
+and a type comment:
+
+.. literalinclude:: example/measure.pyx
+   :language: cython
+
+A fused function is documented once, with its fused signature; ``number`` itself is
+documented with its member types. ``parse`` shows its two ``typing.overload``
+signatures, and ``ratio`` takes its types from its ``# type:`` comment:
+
+.. code-block:: rst
+
+   .. cython:automodule:: measure
+      :members:
+      :member-order: bysource
+
+.. cython:automodule:: measure
+   :members:
+   :member-order: bysource
+
+The ``any`` role finds Cython objects too: :any:`measure.clamp`.
+
 Summary Tables
 --------------
 

@@ -173,6 +173,22 @@ EXPECTED_PLUGINS_SIGNATURES = (
     "cdef class plugins.Counter",
     "final cdef long plugins.Counter.add(",
 )
+# Fused types and functions, overloads, and a type comment.
+EXPECTED_MEASURE_OBJECTS = {
+    "measure": "cython:module",
+    "measure.number": "cython:ctypedef",
+    "measure.clamp": "cython:function",
+    "measure.parse": "cython:function",
+    "measure.ratio": "cython:function",
+}
+# Signature prefixes: Cython spells the rest of ``cpdef`` signatures.
+EXPECTED_MEASURE_SIGNATURES = (
+    "ctypedef fused measure.number (int, double)",
+    "cpdef number measure.clamp(number value, number low, number high)",
+    "def measure.parse(text: str) -> float",
+    "def measure.parse(text: bytes) -> float",
+    "def measure.ratio(part: float, whole: float) -> float",
+)
 
 # Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
 # ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
@@ -312,6 +328,12 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     assert plugins_objects == EXPECTED_PLUGINS_OBJECTS, plugins_objects
     assert "plugins._REGISTRY" not in inventory, inventory
     assert "plugins.Counter.total" not in inventory, inventory
+    measure_objects = {
+        name: role
+        for name, role in cython_objects.items()
+        if name == "measure" or name.startswith("measure.")
+    }
+    assert measure_objects == EXPECTED_MEASURE_OBJECTS, measure_objects
     for stub in ("catalog", "catalog.Item", "catalog.lookup", "catalog.CatalogError"):
         assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
         assert (output / "generated" / f"{stub}.html").is_file(), stub
@@ -356,6 +378,17 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     for prefix in EXPECTED_PLUGINS_SIGNATURES:
         matches = [s for s in plugins_signatures if s.startswith(prefix)]
         assert len(matches) == 1, (prefix, plugins_signatures)
+    measure_signatures = [signature for signature in signatures if "measure." in signature]
+    assert len(measure_signatures) == len(EXPECTED_MEASURE_SIGNATURES), measure_signatures
+    for prefix in EXPECTED_MEASURE_SIGNATURES:
+        matches = [s for s in measure_signatures if s.startswith(prefix)]
+        assert len(matches) == 1, (prefix, measure_signatures)
+    assert not any("__pyx" in s or "[" in s for s in measure_signatures), measure_signatures
+    assert re.search(
+        r'class="reference internal" href="[^"#]*#cython-function-[0-9a-f]+"'
+        r"[^>]*>(?:<[^>]+>)*measure\.clamp",
+        example_html,
+    ), "the :any: reference to measure.clamp is not resolved"
     missing = {
         "function",
         "type",
