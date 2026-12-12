@@ -24,6 +24,8 @@ from sphinx.util.docutils import SphinxDirective
 from sphinx.util.nodes import make_refnode
 from sphinx.util.typing import OptionSpec
 
+from cython_sphinx_plugin.sphinx.source_links import cython_source_anchor
+
 logger = logging.getLogger(__name__)
 
 # Marker options in display order, the object types each applies to, and the word
@@ -48,6 +50,19 @@ class CythonObject:
     signature: str
     docname: str
     anchor: str
+
+
+@dataclass(frozen=True)
+class CythonSource:
+    """The source block of one documented object, for its ``[source]`` page."""
+
+    qualified_name: str
+    object_type: str
+    docname: str
+    path: str  # absolute source path, as rendered
+    lines: tuple[int, int]
+    page: str  # "_cython_modules/<relative path>"
+    anchor: str  # the object's target id, for the page's [docs] link
 
 
 @dataclass(frozen=True)
@@ -85,6 +100,11 @@ class CythonObjectDescription(ObjectDescription[str]):
         "target-signature": directives.unchanged,
         # Internal: JSON type hints that the type hints transform turns into fields.
         "type-hints": directives.unchanged,
+        # Internal: the object's source file, block lines ("<start>-<end>") and source
+        # page, written only when source links are on.
+        "source-file": directives.unchanged,
+        "source-lines": directives.unchanged,
+        "source-page": directives.unchanged,
         # Text shown after the name, such as ``= 5``, as ``py:attribute`` shows it.
         "annotation": directives.unchanged,
         # Method kinds and finality, shown before the signature as the Python domain
@@ -226,6 +246,7 @@ class CythonObjectDescription(ObjectDescription[str]):
             anchor,
             signode,
         )
+        self._add_source_anchor(qualified_name, anchor, signode)
 
         if anchor not in self.state.document.ids:
             signode["ids"].append(anchor)
@@ -255,6 +276,39 @@ class CythonObjectDescription(ObjectDescription[str]):
             accepted,
         )
 
+
+    def _add_source_anchor(
+        self, qualified_name: str, anchor: str, signode: addnodes.desc_signature
+    ) -> None:
+        """Record the object's source block and add its ``[source]`` anchor.
+
+        Duplicate targets get a record and an anchor too; objects with ``no-index``
+        get neither, because Sphinx does not register their targets.
+        """
+        path = self.options.get("source-file")
+        lines = self.options.get("source-lines")
+        page = self.options.get("source-page")
+        if not (path and lines and page):
+            return
+        try:
+            start, end = (int(part) for part in lines.split("-"))
+        except ValueError:
+            logger.debug("Ignoring source lines %r of %s", lines, qualified_name)
+            return
+        domain: CythonDomain = self.env.get_domain("cython")
+        domain.note_source(
+            CythonSource(
+                qualified_name=qualified_name,
+                object_type=self.objtype,
+                docname=self.env.current_document.docname,
+                path=path,
+                lines=(start, end),
+                page=page,
+                anchor=anchor,
+            )
+        )
+        signode += cython_source_anchor(reftarget=page, refid=qualified_name)
+        logger.debug("Source anchor for %s -> %s#%s", qualified_name, page, qualified_name)
 
     def _target_signature(self, signature: str) -> str:
         """Return the signature that identifies the target (key and anchor)."""
@@ -444,11 +498,12 @@ class CythonDomain(Domain):
 
     name = "cython"
     label = "Cython"
-    data_version = 3
+    data_version = 4
     initial_data: ClassVar[dict[str, Any]] = {
         "objects": {},
         "modules": {},
         "module_notes": {},
+        "sources": {},
     }
     object_types = {
         "module": ObjType("Cython module", "mod"),
@@ -501,6 +556,20 @@ class CythonDomain(Domain):
     @property
     def objects(self) -> dict[str, CythonObject]:
         return self.data.setdefault("objects", {})
+
+    @property
+    def sources(self) -> dict[tuple[str, str], CythonSource]:
+        """Source blocks by ``(qualified_name, docname)``; pages choose the owner."""
+        return self.data.setdefault("sources", {})
+
+    def note_source(self, record: CythonSource) -> bool:
+        """Store ``record`` unless its page already has one for the same object."""
+        key = (record.qualified_name, record.docname)
+        if key in self.sources:
+            logger.debug("Source block of %s already recorded in %s", *key)
+            return False
+        self.sources[key] = record
+        return True
 
     @property
     def modules(self) -> dict[str, CythonModule]:
@@ -636,6 +705,10 @@ class CythonDomain(Domain):
         for name in stale_modules:
             del self.modules[name]
         logger.debug("Purged %d Cython module(s) from %s", len(stale_modules), docname)
+        stale_sources = [key for key in self.sources if key[1] == docname]
+        for key in stale_sources:
+            del self.sources[key]
+        logger.debug("Purged %d Cython source block(s) from %s", len(stale_sources), docname)
         for name, notes in list(self.module_notes.items()):
             if notes.pop(docname, None) is not None:
                 logger.debug("Purged the Cython module %s note of %s", name, docname)
@@ -675,7 +748,21 @@ class CythonDomain(Domain):
             self.objects[key] = obj
             merged_count += 1
         logger.debug("Merged %d Cython domain object(s)", merged_count)
+        self._merge_sources(docnames, otherdata)
         self._merge_modules(docnames, otherdata)
+
+    def _merge_sources(self, docnames: Set[str], otherdata: dict[str, Any]) -> None:
+        other_sources = otherdata.get("sources", {})
+        if not isinstance(other_sources, dict):
+            raise TypeError("Invalid Cython domain data: 'sources' must be a mapping.")
+        merged = 0
+        for key, record in other_sources.items():
+            if not isinstance(record, CythonSource):
+                raise TypeError("Invalid Cython domain data: unexpected source record.")
+            if record.docname in docnames:
+                self.sources[key] = record
+                merged += 1
+        logger.debug("Merged %d Cython source block(s)", merged)
 
     def _merge_modules(self, docnames: Set[str], otherdata: dict[str, Any]) -> None:
         """Merge module targets by the rules of ``register_module``."""

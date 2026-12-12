@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from types import SimpleNamespace
 
 from docutils import languages, nodes
@@ -34,6 +35,7 @@ from cython_sphinx_plugin.services.inheritance import (
 from cython_sphinx_plugin.services.type_aliases import apply_type_aliases
 from cython_sphinx_plugin.services.type_hints import declaration_type_hints
 from cython_sphinx_plugin.sphinx.domains import split_name_part
+from cython_sphinx_plugin.sphinx.source_links import source_page_name
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     event_what,
@@ -97,6 +99,10 @@ class Rendering:
     target_object_type: str | None = None
     # ``cython_type_aliases``: names in Python annotations and the text shown for them.
     type_aliases: Mapping[str, str] = field(default_factory=dict)
+    # Source links: write each declaration's source file, block lines and source page
+    # as hidden options; ``source_roots`` gives the page path under its root.
+    source_links: bool = False
+    source_roots: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -427,6 +433,7 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        self._source_options(declaration, options)
         for marker in declaration.markers:
             self._generated.append(f"{options}:{marker}:", source, declaration.line)
         if declaration.markers:
@@ -453,6 +460,23 @@ class DeclarationRenderer:
             )
         for flag in self._rendering.index_flags:
             self._generated.append(f"{options}:{flag}:", source, declaration.line)
+
+    def _source_options(self, declaration: Declaration, options: str) -> None:
+        """Append the hidden options that give the object its ``[source]`` link."""
+        if not self._rendering.source_links or declaration.source_span is None:
+            return
+        source = str(declaration.source_path)
+        page = source_page_name(declaration.source_path, self._rendering.source_roots)
+        start, end = declaration.source_span
+        for name, value in (
+            ("source-file", source),
+            ("source-lines", f"{start}-{end}"),
+            ("source-page", page),
+        ):
+            self._generated.append(f"{options}:{name}: {value}", source, declaration.line)
+        logger.debug(
+            "Source lines of %s: %d-%d on %s", declaration.qualified_name, start, end, page
+        )
 
     def _body(self, entry: DocumentationEntry, prepared: _Prepared, indent: str) -> None:
         """Append the Bases line, the docstring, and, for the target, the content."""

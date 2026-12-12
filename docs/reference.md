@@ -207,6 +207,11 @@ JSON, which a transform turns into `:type:`, `:param:` and `:rtype:` fields. The
 `annotation` option of a description directive shows its text after the name, as
 `py:attribute` does; `cython:autodata` and `cython:autoattribute` set it.
 
+When source links are on (`cython_viewcode`), the generated directives also set the
+internal `source-file`, `source-lines` (`<first>-<last>`) and `source-page` options. The
+description records the object's source block and adds a `[source]` link to its
+signature.
+
 ## `cython` Domain Roles
 
 | Role                | Resolves to                                                                                                                          | Example                                               | Details                                 |
@@ -273,6 +278,7 @@ are read.
 | `cython_typehints`                      | String or `None`         | `None`: `autodoc_typehints`, else `signature`              | `signature`, `description` (types move to fields), `none`, or `both`                                                           | [Configuration](configuration.md)       |
 | `cython_typehints_description_target`   | String or `None`         | `None`: `autodoc_typehints_description_target`, else `all` | `all`, `documented`, or `documented_params`: which parameters and return types get type fields                                 | [Configuration](configuration.md)       |
 | `cython_type_aliases`                   | Dictionary or `None`     | `None`                                                     | Maps type names in Python annotations to the text shown; `None` uses `autodoc_type_aliases`                                    | [Using autocython](using-autocython.md) |
+| `cython_viewcode`                       | Boolean or `None`        | `None`: on when `sphinx.ext.viewcode` is loaded            | `True` adds `[source]` links and highlighted source pages for generated objects; `False` turns them off                        | [Configuration](configuration.md)       |
 | `cython_autosummary_generate`           | Boolean, list, or `None` | `None`: `autosummary_generate`, else `True`                | `True` scans every document, a list only those documents, `False` none; stubs are written for tables with `toctree`            | [Using autocython](using-autocython.md) |
 | `cython_autosummary_generate_overwrite` | Boolean or `None`        | `None`: `autosummary_generate_overwrite`, else `True`      | `True` rewrites existing stubs whose generated content changed                                                                 | [Using autocython](using-autocython.md) |
 | `cython_autosummary_context`            | Dictionary or `None`     | `None`: `autosummary_context`, else empty                  | Extra variables for the stub templates                                                                                         | [Using autocython](using-autocython.md) |

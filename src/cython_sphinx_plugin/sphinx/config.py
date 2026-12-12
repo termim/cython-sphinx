@@ -134,6 +134,15 @@ class AutosummarySettings:
     ignore_module_all: bool
 
 
+@dataclass(frozen=True)
+class SourceLinkSettings:
+    """Whether ``[source]`` links are on, and the viewcode settings they follow."""
+
+    enabled: bool = False
+    line_numbers: bool = False
+    enable_epub: bool = False
+
+
 def register_config(app: Sphinx) -> None:
     """Register source-discovery and signature-display settings."""
     app.add_config_value(
@@ -191,6 +200,16 @@ def register_config(app: Sphinx) -> None:
             "defaults to autodoc_type_aliases."
         ),
     )
+    app.add_config_value(
+        "cython_viewcode",
+        None,
+        "env",
+        types=(bool, type(None)),
+        description=(
+            "Add [source] links and highlighted source pages for Cython objects; "
+            "None follows sphinx.ext.viewcode."
+        ),
+    )
     for name, (_, _, _, description) in _AUTODOC_SETTINGS.items():
         app.add_config_value(name, None, "env", description=description)
     for name, (_, _, _, scope, description) in AUTOSUMMARY_SETTINGS.items():
@@ -199,6 +218,7 @@ def register_config(app: Sphinx) -> None:
     app.connect("config-inited", _validate_autodoc_settings)
     app.connect("config-inited", _validate_autosummary_settings)
     app.connect("config-inited", _validate_type_aliases)
+    app.connect("config-inited", _validate_viewcode)
 
 
 def _validate_default_options(app: Sphinx, config: Config) -> None:
@@ -249,6 +269,7 @@ def _validate_autosummary_settings(app: Sphinx, config: Config) -> None:
 
 
 _TYPE_ALIASES_MESSAGE = "cython_type_aliases must map names to strings; it is ignored."
+_VIEWCODE_MESSAGE = "cython_viewcode must be True, False or None; source links are off."
 
 
 def _validate_type_aliases(app: Sphinx, config: Config) -> None:
@@ -262,6 +283,43 @@ def _validate_type_aliases(app: Sphinx, config: Config) -> None:
             subtype="config",
         )
     logger.debug("Effective Cython type aliases: %r", get_type_aliases(app))
+
+
+def _validate_viewcode(app: Sphinx, config: Config) -> None:
+    """Report a ``cython_viewcode`` that is not True, False or None, at ``conf.py``."""
+    value = config.cython_viewcode
+    if not (value is None or isinstance(value, bool)):
+        logger.warning(
+            _VIEWCODE_MESSAGE,
+            location=_config_location(app, "cython_viewcode"),
+            type="cython",
+            subtype="config",
+        )
+
+
+def get_source_link_settings(app: Sphinx) -> SourceLinkSettings:
+    """Return the effective source link settings.
+
+    ``cython_viewcode = None`` turns links on exactly when ``sphinx.ext.viewcode`` is
+    loaded; line numbers and epub pages follow viewcode's settings when registered.
+    """
+    value = app.config.cython_viewcode
+    if value is None:
+        enabled = "sphinx.ext.viewcode" in app.extensions
+    else:
+        enabled = value is True
+    settings = SourceLinkSettings(
+        enabled=enabled,
+        line_numbers=bool(_optional_config(app, "viewcode_line_numbers")),
+        enable_epub=bool(_optional_config(app, "viewcode_enable_epub")),
+    )
+    logger.debug("Cython source link settings (cython_viewcode=%r): %s", value, settings)
+    return settings
+
+
+def source_roots(app: Sphinx) -> tuple[Path, ...]:
+    """Return the resolved ``cython_source_roots``; the directives report path issues."""
+    return _resolve_search_paths(app).source_roots
 
 
 def get_type_aliases(app: Sphinx) -> dict[str, str]:
@@ -420,13 +478,7 @@ def _optional_config(app: Sphinx, name: str) -> object:
 
 def get_source_search_paths(app: Sphinx) -> SourceSearchPaths:
     """Resolve configured paths relative to Sphinx's configuration directory."""
-    project_root = Path(app.confdir or app.srcdir)
-    paths = resolve_search_paths(
-        app.config.cython_source_roots,
-        app.config.cython_include_dirs,
-        project_root=project_root,
-        default_source_dir=Path(app.srcdir),
-    )
+    paths = _resolve_search_paths(app)
 
     logger.debug("Resolved Cython source roots: %s", paths.source_roots)
     logger.debug("Resolved Cython include directories: %s", paths.include_dirs)
@@ -434,6 +486,15 @@ def get_source_search_paths(app: Sphinx) -> SourceSearchPaths:
         location = f"{Path(app.confdir) / 'conf.py'}:" if app.confdir else None
         logger.error(issue.message, location=location)
     return paths
+
+
+def _resolve_search_paths(app: Sphinx) -> SourceSearchPaths:
+    return resolve_search_paths(
+        app.config.cython_source_roots,
+        app.config.cython_include_dirs,
+        project_root=Path(app.confdir or app.srcdir),
+        default_source_dir=Path(app.srcdir),
+    )
 
 
 def log_module_resolution(

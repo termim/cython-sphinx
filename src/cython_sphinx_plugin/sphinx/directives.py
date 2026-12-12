@@ -50,10 +50,12 @@ from cython_sphinx_plugin.sphinx.config import (
     get_default_options,
     get_docstring_signature,
     get_inherit_docstrings,
+    get_source_link_settings,
     get_source_search_paths,
     get_typehints,
     get_type_aliases,
     get_typehints_description_target,
+    source_roots,
 )
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
@@ -436,6 +438,7 @@ class _ParserBackedDirective(SphinxDirective):
             self.arguments[0],
             dict(count_declarations(declarations)),
         )
+        source_links = get_source_link_settings(app).enabled
         rendering = Rendering(
             app=app,
             signature_style=signature_style,
@@ -450,6 +453,8 @@ class _ParserBackedDirective(SphinxDirective):
             typehints=get_typehints(app),
             typehints_target=get_typehints_description_target(app),
             type_aliases=get_type_aliases(app),
+            source_links=source_links,
+            source_roots=source_roots(app) if source_links else (),
             no_value="no-value" in effective,
             annotation=annotation,
             show_inheritance=member_options.show_inheritance,
