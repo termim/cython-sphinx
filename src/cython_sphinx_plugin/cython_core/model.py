@@ -57,7 +57,10 @@ class Parameter:
 
     ``annotated`` is ``False`` when ``type_spelling`` is a C type (every ``c``
     parameter, and C-typed ``def`` parameters such as ``int a``), so the typed
-    spelling is ``int a`` rather than ``a: int``.
+    spelling is ``int a`` rather than ``a: int``. ``spelling`` is the declarator as
+    written without its default (``int *p``, ``const char *s``), used for the typed
+    spelling of such a parameter; None spells it as ``type_spelling name``. It is a
+    presentation detail and does not take part in comparisons.
     """
 
     name: str
@@ -65,6 +68,23 @@ class Parameter:
     type_spelling: str | None
     default: str | None
     annotated: bool = True
+    spelling: str | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class SignatureParts:
+    """The written text around a function's parameter list.
+
+    ``head`` precedes the typed parameter list (``cpdef int g``) and ``untyped_head``
+    the untyped one (``cpdef g``); ``tail`` follows both (`` except? -1 nogil``, with
+    its leading space). A ``def`` (``python``) adds `` -> return`` to its typed form.
+    """
+
+    head: str
+    untyped_head: str
+    tail: str = ""
+    varargs: bool = False
+    python: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,8 +115,10 @@ class ClassBase:
 class Declaration:
     """A normalized Cython declaration with its compiler source location.
 
-    ``parameters`` and ``return_type`` exist for functions; ``untyped_signature`` is
-    ``signature`` without types (functions, variables, fields, properties); ``value``
+    ``parameters`` and ``return_type`` exist for functions; a method's ``parameters``
+    leave out its receiver (``self``/``cls``), except for a static method.
+    ``untyped_signature`` is ``signature`` without types (functions, variables, fields,
+    properties); ``value``
     is the value text of an enumerator, or of a Python variable or class attribute, or
     the member types of a fused type.
     ``markers`` names a method's kind and finality, or a class's finality, in
@@ -128,6 +150,9 @@ class Declaration:
     # The first and last 1-based lines of the declaration's source block: decorators,
     # the header, and an indented body or continued lines; None when not read.
     source_span: tuple[int, int] | None = field(default=None, repr=False)
+    # The written parts of a function's signature, to rebuild it from its parameters;
+    # None for other declarations.
+    signature_parts: SignatureParts | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

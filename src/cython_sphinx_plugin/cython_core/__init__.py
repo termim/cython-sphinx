@@ -14,6 +14,7 @@ from cython_sphinx_plugin.cython_core.model import (
     ParseCacheStats,
     ParseDiagnostic,
     ParseStageMetadata,
+    SignatureParts,
 )
 from cython_sphinx_plugin.cython_core.parse_cache import (
     clear_parse_cache,
@@ -35,6 +36,7 @@ __all__ = [
     "ParseCacheStats",
     "ParseDiagnostic",
     "ParseStageMetadata",
+    "SignatureParts",
     "clear_parse_cache",
     "parse_cache_stats",
     "parse_module_sources",
