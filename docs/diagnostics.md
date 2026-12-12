@@ -61,6 +61,20 @@ A `cython:autosummary` table registers the sources of the names it lists, so edi
 docstring updates its summary. Stub pages are generated again on every build; a page
 whose content did not change is not rewritten, so it is not read again.
 
+Within one build, each module is parsed once: every directive, `cython:autosummary`
+table, stub page and base-class lookup that needs the same module reuses that result.
+The reuse is checked against the modification time and size of every file the parse
+read, and each build starts with an empty cache, so there is nothing to configure or
+clear. `sphinx-build -v` prints the counts at the end of the build; for this
+documentation the line reads:
+
+```text
+Cython parse cache: 8 module parse(s), 33 reuse(s), 0 parsed again after a source change
+```
+
+In a parallel build (`-j`), each reader process starts from a copy of the main
+process's cache, and the line counts only the main process's own parses and reuses.
+
 ## See Also
 
 - [Configuration](configuration.md) — configure source and include paths
