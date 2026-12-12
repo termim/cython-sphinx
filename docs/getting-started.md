@@ -83,6 +83,56 @@ python -P -m sphinx -W -b html docs docs/_build/html
 `-P` keeps the current directory off the import path, which helps avoid a local
 top-level Sphinx checkout shadowing the installed Sphinx package.
 
+## Hosted Builds (Read the Docs)
+
+Because the plugin reads `.pyx` and `.pxd` sources instead of importing the built
+modules, the documentation build does not need a C compiler, a build of your extension
+modules, or the C libraries they link against. That makes it a good fit for Read the
+Docs and other hosted builders. Install only the documentation tools, not your package:
+
+```yaml
+# .readthedocs.yaml
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.13"
+
+python:
+  install:
+    - requirements: docs/requirements.txt
+
+sphinx:
+  configuration: docs/conf.py
+```
+
+```text
+# docs/requirements.txt
+sphinx>=9.0.4
+cython-sphinx-plugin
+```
+
+Point `cython_source_roots` at the source tree in the checkout, as in
+[Enable the Extension](#enable-the-extension). Keep in mind:
+
+- Cython itself is still installed, as a dependency of the plugin; it is a pure Python
+  install and compiles nothing.
+- Cimported `.pxd` files must be found. Cython's own `libc` and `cpython` declarations
+  ship with Cython; for another package's `.pxd` files, install that package or add the
+  directory that contains it to `cython_include_dirs`.
+- `cimport numpy` needs NumPy's own `.pxd` files: Cython ships only `numpy/math.pxd`,
+  and without them the module fails to parse with `'numpy.pxd' not found`. Add `numpy`
+  to `docs/requirements.txt` (a binary wheel; nothing is compiled), and Cython finds its
+  declarations on the Python path. Without installing NumPy, add the directory that
+  contains the `numpy` package to `cython_include_dirs` instead. `numpy.get_include()`
+  does not help here: it returns NumPy's C header directory, not its `.pxd` files.
+- Sphinx autodoc still imports the modules it documents. If a pure Python module
+  imports one of your extension modules, document it with the `cython:auto*`
+  directives or list the extension in `autodoc_mock_imports`.
+- If `conf.py` reads the version from your installed package, read it another way,
+  for example from a file in the source tree.
+
 ## See Also
 
 - [Configuration](configuration.md) — source paths and `.pxd`/`.pyx` selection

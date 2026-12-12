@@ -68,6 +68,8 @@ extension documents that declaration without importing `demo`.
 - Adds `[source]` links and highlighted source pages, like `sphinx.ext.viewcode`,
   without importing modules.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
+- Builds on Read the Docs and other hosted builders without compiling the extension
+  modules or installing the C libraries they link against.
 
 ## Documentation
 
