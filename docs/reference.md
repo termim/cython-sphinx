@@ -172,6 +172,7 @@ page, as `py:module` does (`autocython` and `cython:automodule` emit it, so they
 | `deprecated`     | Flag  | Mark the module as deprecated in the index                                                                        |
 | `no-index`       | Flag  | Render the content without a target or index entry                                                                |
 | `no-index-entry` | Flag  | Keep the target but add no general index entry                                                                    |
+| `canonical`      | Name  | Another dotted name for the module; it resolves to this target and is not listed in the index                     |
 | `noindex`        | Flag  | Alias of `no-index`                                                                                               |
 | `auto`           | Flag  | Internal, set by `autocython`: a later directive for a module that has a target only fills its empty index fields |
 
@@ -182,6 +183,13 @@ written when no module is registered.
 The other directives accept the `display-name` option, which sets the visible label while
 the target keeps the fully qualified name, plus Sphinx's standard object description
 options such as `no-index`, `no-index-entry`, `no-contents-entry`, and `no-typesetting`.
+
+Every directive, `cython:module` included, also accepts `canonical`, as the Python domain
+does: another fully qualified name of the same object, such as its name in a private
+module. References to that name resolve to the documented object, and a short name that
+matches both names is not ambiguous. The canonical name is written to `objects.inv` but
+not to the search index, the general index, or the Cython Module Index. A documented
+object with the same name replaces a canonical name without a warning.
 
 These flags show a method's kind or a class's finality before the signature, as the
 Python domain does; `autocython` and the single-object directives set them from the
@@ -284,6 +292,7 @@ are read.
 | `cython_typehints`                      | String or `None`         | `None`: `autodoc_typehints`, else `signature`              | `signature`, `description` (types move to fields), `none`, or `both`                                                           | [Configuration](configuration.md)       |
 | `cython_typehints_description_target`   | String or `None`         | `None`: `autodoc_typehints_description_target`, else `all` | `all`, `documented`, or `documented_params`: which parameters and return types get type fields                                 | [Configuration](configuration.md)       |
 | `cython_type_aliases`                   | Dictionary or `None`     | `None`                                                     | Maps type names in Python annotations to the text shown; `None` uses `autodoc_type_aliases`                                    | [Using autocython](using-autocython.md) |
+| `cython_module_aliases`                 | Dictionary               | Empty                                                      | Source module names mapped to the public module names they are documented under                                                | [Configuration](configuration.md)       |
 | `cython_viewcode`                       | Boolean or `None`        | `None`: on when `sphinx.ext.viewcode` is loaded            | `True` adds `[source]` links and highlighted source pages for generated objects; `False` turns them off                        | [Configuration](configuration.md)       |
 | `cython_autosummary_generate`           | Boolean, list, or `None` | `None`: `autosummary_generate`, else `True`                | `True` scans every document, a list only those documents, `False` none; stubs are written for tables with `toctree`            | [Using autocython](using-autocython.md) |
 | `cython_autosummary_generate_overwrite` | Boolean or `None`        | `None`: `autosummary_generate_overwrite`, else `True`      | `True` rewrites existing stubs whose generated content changed                                                                 | [Using autocython](using-autocython.md) |

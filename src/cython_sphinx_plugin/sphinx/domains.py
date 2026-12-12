@@ -52,6 +52,10 @@ class CythonObject:
     signature: str
     docname: str
     anchor: str
+    # A ``:canonical:`` name: a second name for the object at ``docname``/``anchor``.
+    aliased: bool = False
+    # The page whose directive wrote an alias record; None for documented names.
+    noted_in: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,8 @@ class CythonObjectDescription(ObjectDescription[str]):
     option_spec: ClassVar[OptionSpec] = {
         **ObjectDescription.option_spec,
         "display-name": directives.unchanged,
+        # A second qualified name that resolves to this object, as ``py:*`` objects.
+        "canonical": directives.unchanged,
         # Internal: the declaration's own signature, which identifies the target
         # whatever signature is displayed (docstring signatures, constructor
         # parameters), so that keys and anchors stay stable.
@@ -324,6 +330,7 @@ class CythonObjectDescription(ObjectDescription[str]):
             signode,
         )
         self._add_source_anchor(qualified_name, anchor, signode)
+        self._note_canonical(domain, qualified_name, signature, anchor, signode)
 
         if anchor not in self.state.document.ids:
             signode["ids"].append(anchor)
@@ -353,6 +360,39 @@ class CythonObjectDescription(ObjectDescription[str]):
             accepted,
         )
 
+
+    def _note_canonical(
+        self,
+        domain: CythonDomain,
+        qualified_name: str,
+        signature: str,
+        anchor: str,
+        signode: addnodes.desc_signature,
+    ) -> None:
+        """Register the ``:canonical:`` name as an alias of the documented object."""
+        canonical = self.options.get("canonical", "").strip()
+        if not canonical or canonical == qualified_name:
+            return
+        if not _is_dotted(canonical):
+            logger.warning(
+                "Invalid Cython canonical name %r.", canonical, location=signode
+            )
+            return
+        try:
+            alias_signature = _signature_with_display_name(
+                signature, qualified_name, canonical, self.objtype
+            )
+        except ValueError:
+            logger.debug(
+                "Cython signature %r does not name %s; alias %s has the bare name",
+                signature,
+                qualified_name,
+                canonical,
+            )
+            alias_signature = canonical
+        domain.note_object(
+            canonical, self.objtype, alias_signature, anchor, signode, aliased=True
+        )
 
     def _add_source_anchor(
         self, qualified_name: str, anchor: str, signode: addnodes.desc_signature
@@ -436,6 +476,8 @@ class CythonModuleDirective(SphinxDirective):
         "no-index": directives.flag,
         "no-index-entry": directives.flag,
         "noindex": directives.flag,
+        # A second module name that resolves to this module's target.
+        "canonical": directives.unchanged,
         # Internal: emitted by autocython and automodule; see ``register_module``.
         "auto": directives.flag,
     }
@@ -468,7 +510,9 @@ class CythonModuleDirective(SphinxDirective):
             deprecated="deprecated" in self.options,
             explicit="auto" not in self.options,
         )
-        if not domain.register_module(module, target):
+        owns = domain.register_module(module, target)
+        self._note_canonical(domain, name, target)
+        if not owns:
             return content
         if anchor in self.state.document.ids:
             # A hand-written directive took over an automatic target on this page.
@@ -483,6 +527,33 @@ class CythonModuleDirective(SphinxDirective):
                 )
             )
         return [*result, target, *content]
+
+
+    def _note_canonical(
+        self, domain: CythonDomain, name: str, location: nodes.Node
+    ) -> None:
+        """Register ``:canonical:`` as an alias of the module's target, wherever it is."""
+        canonical = self.options.get("canonical", "").strip()
+        if not canonical or canonical == name:
+            return
+        if not _is_dotted(canonical):
+            logger.warning(
+                "Invalid Cython canonical name %r.", canonical, location=self.get_location()
+            )
+            return
+        owner = domain.modules.get(name)
+        if owner is None:
+            logger.debug("Cython module %s has no target; alias %s skipped", name, canonical)
+            return
+        domain.note_object(
+            canonical,
+            "module",
+            "",
+            owner.anchor,
+            location,
+            aliased=True,
+            docname=owner.docname,
+        )
 
 
 class CythonCurrentModuleDirective(SphinxDirective):
@@ -583,7 +654,7 @@ class CythonDomain(Domain):
 
     name = "cython"
     label = "Cython"
-    data_version = 4
+    data_version = 5
     initial_data: ClassVar[dict[str, Any]] = {
         "objects": {},
         "modules": {},
@@ -739,10 +810,39 @@ class CythonDomain(Domain):
         signature: str,
         anchor: str,
         location: nodes.Node,
+        *,
+        aliased: bool = False,
+        docname: str | None = None,
     ) -> bool:
+        """Register a target; return whether it was stored.
+
+        An alias (``aliased``) points at the object at ``docname`` (by default the
+        current page) and ``anchor``. A documented name replaces an alias under the
+        same key; an alias never replaces another record.
+        """
         key = _object_key(qualified_name, object_type, signature)
+        current = self.env.current_document.docname
+        record = CythonObject(
+            qualified_name=qualified_name,
+            object_type=object_type,
+            signature=signature,
+            docname=docname or current,
+            anchor=anchor,
+            aliased=aliased,
+            noted_in=current if aliased else None,
+        )
         existing = self.objects.get(key)
-        if existing is not None:
+        if existing is not None and _keeps_existing(existing, record):
+            return False
+        if existing is not None and existing.aliased and not aliased:
+            logger.debug(
+                "Cython target %s (%s) in %s replaces its alias from %s",
+                qualified_name,
+                object_type,
+                record.docname,
+                existing.noted_in,
+            )
+        elif existing is not None:
             logger.debug(
                 "Duplicate Cython target %s (%s), first documented in %s",
                 qualified_name,
@@ -758,27 +858,45 @@ class CythonDomain(Domain):
             )
             return False
 
-        docname = self.env.current_document.docname
-        self.objects[key] = CythonObject(
-            qualified_name=qualified_name,
-            object_type=object_type,
-            signature=signature,
-            docname=docname,
-            anchor=anchor,
-        )
-        logger.debug(
-            "Registered Cython target %s (%s) in %s",
-            qualified_name,
-            object_type,
-            docname,
-        )
+        self.objects[key] = record
+        if aliased:
+            logger.debug(
+                "Registered Cython alias %s -> %s#%s (%s)",
+                qualified_name,
+                record.docname,
+                anchor,
+                object_type,
+            )
+        else:
+            logger.debug(
+                "Registered Cython target %s (%s) in %s",
+                qualified_name,
+                object_type,
+                record.docname,
+            )
         return True
 
     def clear_doc(self, docname: str) -> None:
         logger.debug("Purging Cython domain objects from %s", docname)
+        # An alias belongs to the page whose directive wrote it, which may point at
+        # another page's target (a module documented on several pages); that page
+        # is not re-read when only the target's page changes, so the alias stays.
         stale_keys = [
-            key for key, obj in self.objects.items() if obj.docname == docname
+            key
+            for key, obj in self.objects.items()
+            if (obj.noted_in if obj.aliased else obj.docname) == docname
         ]
+        kept_aliases = [
+            obj.qualified_name
+            for obj in self.objects.values()
+            if obj.aliased and obj.docname == docname and obj.noted_in != docname
+        ]
+        if kept_aliases:
+            logger.debug(
+                "Keeping Cython alias(es) %s that point at %s but were written elsewhere",
+                kept_aliases,
+                docname,
+            )
         for key in stale_keys:
             del self.objects[key]
         logger.debug(
@@ -812,12 +930,21 @@ class CythonDomain(Domain):
         for key, obj in other_objects.items():
             if not isinstance(obj, CythonObject):
                 raise TypeError("Invalid Cython domain data: unexpected object record.")
-            if obj.docname not in docnames:
+            if obj.aliased:
+                if obj.noted_in not in docnames:
+                    continue
+            elif obj.docname not in docnames:
                 continue
-            if obj.object_type == "module":
+            elif obj.object_type == "module":
                 continue  # Merged with the module data in ``_merge_modules``.
             existing = self.objects.get(key)
-            if existing is not None and existing.docname != obj.docname:
+            if existing is not None and _keeps_existing(existing, obj):
+                continue
+            if (
+                existing is not None
+                and not existing.aliased
+                and existing.docname != obj.docname
+            ):
                 logger.debug(
                     "Duplicate Cython target %s while merging %s and %s",
                     obj.qualified_name,
@@ -1065,8 +1192,13 @@ class CythonDomain(Domain):
         if not imported:
             matches = {
                 obj.qualified_name: obj
-                for obj in self._sorted_types()
-                if obj.qualified_name.endswith(f".{word}")
+                for obj in _without_shadowed_aliases(
+                    [
+                        obj
+                        for obj in self._sorted_types()
+                        if obj.qualified_name.endswith(f".{word}")
+                    ]
+                )
             }
             if len(matches) == 1:
                 found = next(iter(matches.values()))
@@ -1087,7 +1219,8 @@ class CythonDomain(Domain):
         return None
 
     def _sorted_types(self) -> list[CythonObject]:
-        """Type-like objects in a deterministic order: object type, docname, anchor."""
+        """Type-like objects in a deterministic order: documented names before aliases,
+        then object type, docname, anchor."""
         return sorted(
             (
                 obj
@@ -1095,6 +1228,7 @@ class CythonDomain(Domain):
                 if obj.object_type in _SIGNATURE_TYPE_OBJECTS
             ),
             key=lambda obj: (
+                obj.aliased,
                 _SIGNATURE_TYPE_OBJECTS.index(obj.object_type),
                 obj.docname,
                 obj.anchor,
@@ -1121,7 +1255,7 @@ class CythonDomain(Domain):
                 for obj in typed_objects
                 if obj.qualified_name.endswith(f".{target}")
             ]
-        return candidates
+        return _without_shadowed_aliases(candidates)
 
     def get_objects(self) -> Iterator[tuple[str, str, str, str, str, int]]:
         logger.debug("Enumerating %d Cython domain object(s)", len(self.objects))
@@ -1140,9 +1274,50 @@ class CythonDomain(Domain):
                 obj.object_type,
                 obj.docname,
                 obj.anchor,
-                0 if obj.object_type == "module" else 1,
+                _object_priority(obj),
             )
         logger.debug("Finished enumerating Cython domain objects")
+
+
+def _keeps_existing(existing: CythonObject, new: CythonObject) -> bool:
+    """Whether ``existing`` stays when ``new`` has the same key (aliases lose)."""
+    if not new.aliased:
+        return False
+    logger.debug(
+        "Cython alias %s (%s) from %s skipped: %s already has that name",
+        new.qualified_name,
+        new.object_type,
+        new.noted_in,
+        "an alias" if existing.aliased else "a documented object",
+    )
+    return True
+
+
+def _without_shadowed_aliases(objects: list[CythonObject]) -> list[CythonObject]:
+    """Drop each alias whose documented object is also in ``objects``."""
+    documented = {(obj.docname, obj.anchor) for obj in objects if not obj.aliased}
+    kept = [
+        obj
+        for obj in objects
+        if not (obj.aliased and (obj.docname, obj.anchor) in documented)
+    ]
+    if len(kept) != len(objects):
+        logger.debug(
+            "Dropped %d Cython alias(es) of candidates also found by their own name",
+            len(objects) - len(kept),
+        )
+    return kept
+
+
+def _object_priority(obj: CythonObject) -> int:
+    """Search priority: aliases stay in ``objects.inv`` but out of the search index."""
+    if obj.aliased:
+        return -1
+    return 0 if obj.object_type == "module" else 1
+
+
+def _is_dotted(name: str) -> bool:
+    return bool(name) and all(part.isidentifier() for part in name.split("."))
 
 
 def register_domain(app: Sphinx) -> None:
