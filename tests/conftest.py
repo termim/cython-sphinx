@@ -10,6 +10,15 @@ import pytest
 from support import PROJECT_ROOT, SOURCE_ROOT
 
 
+@pytest.fixture(autouse=True)
+def _empty_parse_cache():
+    """Start every test with an empty parse cache, as every Sphinx build does."""
+    from cython_sphinx_plugin.cython_core import clear_parse_cache
+
+    clear_parse_cache()
+    yield
+
+
 def _write_cython_sources(
     tmp_path: Path,
     files: Mapping[str, str],
