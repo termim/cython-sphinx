@@ -589,7 +589,8 @@ Python annotations and are never replaced; parameter names and defaults keep the
 
 Info fields (`:param:`, `:type:`, `:returns:`, `:rtype:`, `:raises:`) are grouped into
 "Parameters", "Returns", "Return type", and "Raises" lists, as in the Python domain. Types
-are plain text: C types such as `double` have no link target.
+in these fields are plain text; types in the signature itself are links (see
+[Types in Signatures](#types-in-signatures)).
 
 ## Cross-References
 
@@ -640,6 +641,54 @@ When source links are on (see [Source Links](configuration.md#source-links)), ev
 generated object also gets a `[source]` link to its highlighted source. Objects with
 `:no-index:` get none, because they register no target, and neither do hand-written
 `cython:*` directives, which have no source file.
+
+### Types in Signatures
+
+In every `cython:*` signature, generated or hand-written, a type name becomes a link when
+the type is documented in the project:
+
+- parameter types, C (`Point a`) and annotations (`a: Point`);
+- return types, C (`cpdef Point f()`) and annotations (`-> Point`);
+- the types of fields, variables, properties and ctypedefs.
+
+The targets are extension types, structs, unions, enums, ctypedefs (fused types
+included), Python classes and exceptions. For example, this signature renders with both
+`Point`s linked to `geometry.Point`:
+
+```text
+cpdef double geometry.distance(Point a, Point b) except *
+```
+
+A short name is looked up in this order:
+
+1. the qualified name that `from m cimport X` or `from m import X` binds, when that type
+   is documented;
+2. the enclosing class and module; an inherited member uses the class that defines it;
+3. the name as written (`geometry.Point`);
+4. the current module (`cython:module` or `cython:currentmodule`);
+5. otherwise, a unique documented type with that last name.
+
+A name that matches several types and is not imported stays plain text. These also stay
+plain text:
+
+- C and Python builtin types (`int`, `double`, `char`, `object`, `str`, `list`);
+- default values and parameter names;
+- quoted annotations;
+- Cython's pure-Python types (`cython.int`, `cython.double`);
+- C++ `ns::name` types;
+- a fused type's member list;
+- the `:type:` and `:rtype:` info fields;
+- an unnamed C parameter in a hand-written prototype (`cdef int f(Point)`).
+
+An undocumented type is plain text without a warning, like an undocumented base on the
+Bases line. With `nitpicky = True`, Sphinx reports
+`cython:type reference target not found: <name>`. An imported name is reported by its
+qualified name (`libc.stdio.FILE`), so it can be silenced by module:
+
+```python
+nitpicky = True
+nitpick_ignore_regex = [("cython:type", r"libc\..*")]
+```
 
 ## Single-Object Directives
 

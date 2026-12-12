@@ -147,7 +147,7 @@ written by hand with a fully qualified signature.
 | `cython:currentmodule` | None: sets the current Cython module for the rest of the page, without a target or index entry; `None` clears it   | None                               |
 | `cython:function`      | Cython function (also Python `def` functions and methods)                                                          | `cython:func`                      |
 | `cython:class`         | Python class                                                                                                       | `cython:class`                     |
-| `cython:type`          | Cython extension type                                                                                              | `cython:type`                      |
+| `cython:type`          | Cython extension type; also used for types in signatures, which are plain text without a warning when undocumented | `cython:type`                      |
 | `cython:field`         | Cython field (of an extension type, struct, or union), or Python class or instance attribute                       | `cython:field`, `cython:attr`      |
 | `cython:property`      | Cython property (of an extension type or Python class)                                                             | `cython:prop`, `cython:attr`       |
 | `cython:data`          | Cython or Python module variable                                                                                   | `cython:data`                      |
@@ -187,12 +187,12 @@ These flags show a method's kind or a class's finality before the signature, as 
 Python domain does; `autocython` and the single-object directives set them from the
 source. A flag on an object type it does not list warns and is ignored.
 
-| Option           | Object types                                     | Shown as                                     |
-| ---------------- | ------------------------------------------------ | -------------------------------------------- |
-| `final`          | `function`, `class`, `type`, `exception`         | `final`                                      |
-| `abstractmethod` | `function`, `property`                           | `abstractmethod` (`abstract` on a property)  |
-| `classmethod`    | `function`                                       | `classmethod`                                |
-| `staticmethod`   | `function`                                       | `static`                                     |
+| Option           | Object types                             | Shown as                                    |
+| ---------------- | ---------------------------------------- | ------------------------------------------- |
+| `final`          | `function`, `class`, `type`, `exception` | `final`                                     |
+| `abstractmethod` | `function`, `property`                   | `abstractmethod` (`abstract` on a property) |
+| `classmethod`    | `function`                               | `classmethod`                               |
+| `staticmethod`   | `function`                               | `static`                                    |
 
 The generated directives also set the internal `target-signature` option to the
 declaration's own signature. The target's key and anchor come from it, so they do not
