@@ -22,7 +22,7 @@ written. It documents these declarations:
 | Module-level Python variables                                               | `cython:data`                      |
 | Structs and unions                                                          | `cython:struct`, `cython:union`    |
 | Enums and their values                                                      | `cython:enum`, `cython:enumerator` |
-| `ctypedef` types                                                            | `cython:ctypedef`                  |
+| `ctypedef` types and `ctypedef fused` types                                 | `cython:ctypedef`                  |
 
 Python functions, classes, and data (module variables and class and instance attributes)
 come from the `.pyx`, even when the module has a `.pxd`. When a module has a `.pxd`, it is
@@ -218,6 +218,20 @@ The values of an anonymous `cdef enum:` have no enclosing type, so they are modu
 members (`cython:enumerator` targets named `module.VALUE`, which `cython:data` also links
 to). C++ `cpdef enum class`
 declarations are not supported and are skipped.
+
+### Fused Functions and Types
+
+A fused function is documented once, with the signature written in the source; the
+specializations Cython generates for each member type (`clamp[int]`) and the dispatcher
+of a `cpdef` function are not documented. A `ctypedef fused` type is a `cython:ctypedef`
+target, and its member types follow its name:
+
+```text
+ctypedef fused package.measure.number (int, double)
+cpdef number package.measure.clamp(number value, number low, number high)
+```
+
+A `#:` comment before the `ctypedef fused` line is its docstring.
 
 ## Properties and Exceptions
 
@@ -514,6 +528,53 @@ properties keep their type in `"description"` mode, as in autodoc; only `"none"`
 it. A signature read from the first docstring line is shown as written. Targets and
 anchors do not change between modes, so links stay valid.
 
+### Overloads and Type Comments
+
+The `typing.overload` stubs of a function or method become its signature lines, in source
+order; the implementation provides the docstring and the target, and is not shown as a
+signature line of its own:
+
+```python
+@overload
+def parse(text: str) -> float: ...
+@overload
+def parse(text: bytes) -> float: ...
+def parse(text):
+    """Read a number from ``text``."""
+```
+
+is shown as `def package.measure.parse(text: str) -> float` and
+`def package.measure.parse(text: bytes) -> float`. With `cython_typehints = "none"`, the
+implementation's signature is shown instead. `typing.overload` is recognized imported
+(`@overload`) or qualified (`@typing.overload`), and so is `typing_extensions.overload`.
+
+A `def` without annotations takes its types from a PEP 484 function type comment, on the
+header line or alone on the next line:
+
+```python
+def ratio(part, whole):  # type: (float, float) -> float
+    ...
+```
+
+is shown as `def package.measure.ratio(part: float, whole: float) -> float`. Annotations
+win over a type comment; a method's comment may leave out `self` or `cls`; a comment with
+the wrong number of types gives only the return type; `# type: ignore` and malformed
+comments are ignored.
+
+### Type Aliases
+
+`cython_type_aliases` (or `autodoc_type_aliases`) replaces names in Python annotations
+with the text to show, in signatures and in description type fields:
+
+```python
+cython_type_aliases = {"Vector": "geometry.Vector"}
+```
+
+shows `def norm(v: Vector) -> float` as `def norm(v: geometry.Vector) -> float`. Only
+whole names match (`Vector` in `list[Vector]`, not in `Vectors` or `geo.Vector`). The
+Cython types of C declarations and of C-typed `def` parameters (`def f(int n)`) are not
+Python annotations and are never replaced; parameter names and defaults keep their text.
+
 Info fields (`:param:`, `:type:`, `:returns:`, `:rtype:`, `:raises:`) are grouped into
 "Parameters", "Returns", "Return type", and "Raises" lists, as in the Python domain. Types
 are plain text: C types such as `double` have no link target.
@@ -549,6 +610,19 @@ See :cython:func:`package.geometry.distance`,
 `cython:func` does not find a function documented only as a decorator, as `py:func` does
 not find a `py:decorator`; use `cython:deco` or `cython:obj`. Duplicate targets and
 unresolved or ambiguous references produce Sphinx warnings.
+
+Sphinx's `any` role, and `default_role = "any"`, find Cython objects too, by qualified
+name or by a name ending the qualified name:
+
+```rst
+See :any:`package.geometry.Point`.
+```
+
+With `default_role = "any"` in `conf.py`, `` `package.geometry.Point` `` links the same
+way.
+
+When a name matches several objects, in the `cython` domain or in others, Sphinx warns
+`more than one target found for 'any' cross-reference` and links the first one.
 
 ## Single-Object Directives
 

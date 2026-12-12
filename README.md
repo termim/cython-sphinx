@@ -45,10 +45,13 @@ extension documents that declaration without importing `demo`.
   alongside autodoc's directives; `cython:automodule` is an alias of `autocython`.
 - Shows method kinds on signatures as the Python domain does (`static`, `classmethod`,
   `abstractmethod`, `final`), and documents decorators with `cython:autodecorator`.
+- Documents each fused function once and fused types with their member types, shows
+  `typing.overload` signatures, reads `# type:` comments, and applies
+  `autodoc_type_aliases`.
 - Summarizes declarations in `cython:autosummary` tables and generates a stub page for
   each, as `sphinx.ext.autosummary` does, without importing anything.
 - Supports shortened declaration display names while retaining fully qualified
-  cross-reference targets.
+  cross-reference targets, which the `any` role also finds.
 - Selects and orders members with autodoc's options and defaults (`:members:`,
   `:undoc-members:`, `:private-members:`, `autodoc_default_options`, ...).
 - Nests members inside their class and follows autodoc for classes: `:show-inheritance:`,
@@ -57,8 +60,8 @@ extension documents that declaration without importing `demo`.
 - Follows autodoc for modules and signatures: `__all__`, `:imported-members:`,
   `autodoc_typehints` (types in signatures or descriptions), `:no-value:`, and
   `:annotation:`.
-- Emits autodoc-compatible events, so napoleon and other autodoc handlers apply to
-  Cython docstrings.
+- Emits autodoc-compatible events, so napoleon and other autodoc docstring, signature,
+  and bases handlers apply to Cython declarations.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
 
 ## Documentation

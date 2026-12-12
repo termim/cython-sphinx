@@ -92,12 +92,25 @@ For a docstring, all `cython-process-docstring` handlers run, then all
 `autodoc-process-docstring` handlers when `cython_autodoc_events` is `True`. All handlers
 receive the same `lines` list.
 
-`cython-process-signature` has no autodoc counterpart, because autodoc's signature event
-receives arguments and a return annotation, not a Cython signature. Its first string
-result replaces the signature.
+For a signature, the first string a `cython-process-signature` handler returns replaces
+the signature. Then, when `cython_autodoc_events` is `True`, `autodoc-process-signature`
+is emitted with autodoc's arguments `app, what, name, obj, options, args, retann`: `obj`
+is `None`, `args` is the parameter list with its parentheses (`"(x: float)"`, or `None`
+for a declaration without one), and `retann` is the text after `->`, else `""`. The
+Cython return type of a `cdef` or `cpdef` function is part of the signature before the
+name, not a `retann`. The first `(args, retann)` pair a handler returns is applied; a
+return annotation is added only to a `def` or class signature.
 
-All `cython-process-bases` handlers run, each editing the same list. autodoc's
-`autodoc-process-bases` is not emitted, because its handlers expect class objects.
+```python
+def name_the_unit(app, what, name, obj, options, args, retann):
+    if getattr(options, "domain", None) == "cython" and name.endswith(".length"):
+        return args, "Metres"
+    return None
+```
+
+All `cython-process-bases` handlers run, each editing the same list; then, when
+`cython_autodoc_events` is `True`, all `autodoc-process-bases` handlers edit it. Unlike
+autodoc, the list holds base **names** (strings), not class objects.
 
 ```python
 def hide_mixins(app, name, obj, options, bases):
@@ -107,6 +120,10 @@ def hide_mixins(app, name, obj, options, bases):
 def setup(app):
     app.connect("cython-process-bases", hide_mixins)
 ```
+
+A handler result of the wrong type (a `cython-process-signature` result that is not a
+string, or an `autodoc-process-signature` result that is not an `(args, retann)` pair)
+produces a warning, and the signature is not changed.
 
 Handlers can connect to the `autodoc-*` events only when `sphinx.ext.autodoc` is loaded
 (napoleon loads it); the `cython-*` events need no other extension. Set
