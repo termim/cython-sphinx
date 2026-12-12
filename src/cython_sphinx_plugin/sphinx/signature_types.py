@@ -1,8 +1,9 @@
-"""Find the type names in a rendered Cython signature.
+"""Find the type names and the value name in a rendered Cython signature.
 
 The cython domain turns each span into a cross-reference. The scan is plain text
 processing so that hand-written directives, docstring signatures and signatures changed
-by event handlers are covered the same way as generated ones.
+by event handlers are covered the same way as generated ones. A data or field value that
+is one dotted name is found too.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class TypeNameSpan:
-    """A type name in a signature: ``signature[start:end] == name``."""
+    """A type or value name in a signature: ``signature[start:end] == name``."""
 
     start: int
     end: int
@@ -55,6 +56,11 @@ _CALLABLE_TYPES = frozenset({"function", "class", "type", "exception"})
 _ANNOTATED_TYPES = frozenset({"data", "field", "property"})
 _NO_TYPES = frozenset({"module", "decorator", "enumerator", "struct", "union", "enum"})
 _NONE_CHECK = re.compile(r"\s+(?:not|or)\s+None\s*$")
+# Object types whose signature may end with `` = value``.
+_VALUE_TYPES = frozenset({"data", "field"})
+# Builtins (``None``, ``len``, ``int``) are never documented objects.
+_BUILTIN_NAMES = frozenset(dir(builtins))
+_VALUE_SEPARATOR = " = "
 _OPENERS = "([{"
 _CLOSERS = ")]}"
 _QUOTES = "'\""
@@ -257,3 +263,32 @@ def signature_type_names(
         [span.name for span in spans],
     )
     return tuple(spans)
+
+
+def signature_value_name(
+    signature: str, object_type: str, name_start: int, name_end: int
+) -> TypeNameSpan | None:
+    """Return the value of a data or field signature when it is one dotted name."""
+    if object_type not in _VALUE_TYPES:
+        return None
+    if not 0 <= name_start < name_end <= len(signature):
+        logger.debug(
+            "Name span %d-%d is outside the signature %r", name_start, name_end, signature
+        )
+        return None
+    rest = signature[name_end:]
+    separator = _top_level(rest, _VALUE_SEPARATOR)
+    if separator < 0:
+        return None
+    raw = rest[separator + len(_VALUE_SEPARATOR) :]
+    value = raw.strip()
+    if _WORD.fullmatch(value) is None:
+        logger.debug("The value of %r is not a single name", signature)
+        return None
+    first = value.split(".", 1)[0]
+    if first in _KEYWORDS or first in _BUILTIN_NAMES or first == _CYTHON_NAMESPACE:
+        logger.debug("The value %r of %r is a keyword or builtin", value, signature)
+        return None
+    start = name_end + separator + len(_VALUE_SEPARATOR) + len(raw) - len(raw.lstrip())
+    logger.debug("Value name in %s signature %r: %s", object_type, signature, value)
+    return TypeNameSpan(start, start + len(value), value)

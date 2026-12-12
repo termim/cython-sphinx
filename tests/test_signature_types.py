@@ -9,6 +9,7 @@ import pytest
 from cython_sphinx_plugin.sphinx.signature_types import (
     TypeNameSpan,
     signature_type_names,
+    signature_value_name,
 )
 
 
@@ -20,6 +21,17 @@ def _names(signature: str, object_type: str, name: str) -> list[str]:
     for span in spans:
         assert signature[span.start : span.end] == span.name, (signature, span)
     return [span.name for span in spans]
+
+
+def _value(signature: str, object_type: str, name: str) -> str | None:
+    """Return the linked value of ``signature``; ``name`` is its first whole-word match."""
+    match = re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", signature)
+    assert match is not None, (signature, name)
+    span = signature_value_name(signature, object_type, match.start(), match.end())
+    if span is None:
+        return None
+    assert signature[span.start : span.end] == span.name, (signature, span)
+    return span.name
 
 
 @pytest.mark.parametrize(
@@ -147,3 +159,68 @@ def test_a_name_inside_the_type_text_is_not_mistaken_for_the_name() -> None:
 
 def test_an_unterminated_parameter_list_gives_no_parameter_types() -> None:
     assert _names("def f(a: Point", "function", "f") == []
+
+
+@pytest.mark.parametrize(
+    ("signature", "object_type", "name", "expected"),
+    [
+        (
+            "pymssql._mssql.SQLBINARY = SYBBINARY",
+            "data",
+            "pymssql._mssql.SQLBINARY",
+            "SYBBINARY",
+        ),
+        ("settings.DEFAULT_MODE = Mode.FAST", "data", "settings.DEFAULT_MODE", "Mode.FAST"),
+        (
+            "settings.Options.mode: Mode = Mode.FAST",
+            "field",
+            "settings.Options.mode",
+            "Mode.FAST",
+        ),
+        ("x: Mapping[str, int] = DEFAULTS", "data", "x", "DEFAULTS"),
+        ("x: Annotated[int, Field(default = 1)] = LIMIT", "data", "x", "LIMIT"),
+        ("cdef int counter = LIMIT", "data", "counter", "LIMIT"),
+        ("settings.Mode.ALIAS = FAST", "field", "settings.Mode.ALIAS", "FAST"),
+        (
+            "settings.DEFAULT_TIMEOUT: float = 30.0",
+            "data",
+            "settings.DEFAULT_TIMEOUT",
+            None,
+        ),
+        ('settings.LEVELS = ("debug", "info")', "data", "settings.LEVELS", None),
+        ("x = None", "data", "x", None),
+        ("x = True", "data", "x", None),
+        ("x = NULL", "data", "x", None),
+        ("x = int", "data", "x", None),
+        ("x = len", "data", "x", None),
+        ("x = int.from_bytes", "data", "x", None),
+        ("x = cython.int", "data", "x", None),
+        ("x = Mode.FAST | Mode.SAFE", "data", "x", None),
+        ("x = make()", "data", "x", None),
+        ("x = table[0]", "data", "x", None),
+        ("x = 'Mode'", "data", "x", None),
+        ("x = -LIMIT", "data", "x", None),
+        ("x = lambda: Mode", "data", "x", None),
+        ("settings.Options.name: str", "field", "settings.Options.name", None),
+        ("cdef Pair * global_ptr", "data", "global_ptr", None),
+        ("records.Unit.METRE = Base", "enumerator", "records.Unit.METRE", None),
+        ("property records.Series.empty: Flag", "property", "records.Series.empty", None),
+        ("def f(a=LIMIT)", "function", "f", None),
+    ],
+)  # fmt: skip
+def test_value_names_in_signatures(
+    signature: str, object_type: str, name: str, expected: str | None
+) -> None:
+    assert _value(signature, object_type, name) == expected
+
+
+def test_value_span_is_an_offset_into_the_signature() -> None:
+    assert signature_value_name("a.b: T = c.D", "data", 0, 3) == TypeNameSpan(9, 12, "c.D")
+
+
+def test_extra_spaces_around_the_value_are_not_part_of_the_span() -> None:
+    assert signature_value_name("a =  LIMIT ", "data", 0, 1) == TypeNameSpan(5, 10, "LIMIT")
+
+
+def test_a_name_span_outside_the_signature_gives_no_value() -> None:
+    assert signature_value_name("a = B", "data", 3, 99) is None

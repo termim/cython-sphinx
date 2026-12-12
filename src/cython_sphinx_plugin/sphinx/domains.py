@@ -25,7 +25,11 @@ from sphinx.util.docutils import SphinxDirective
 from sphinx.util.nodes import make_refnode
 from sphinx.util.typing import OptionSpec
 
-from cython_sphinx_plugin.sphinx.signature_types import signature_type_names
+from cython_sphinx_plugin.sphinx.signature_types import (
+    TypeNameSpan,
+    signature_type_names,
+    signature_value_name,
+)
 from cython_sphinx_plugin.sphinx.source_links import cython_source_anchor
 
 logger = logging.getLogger(__name__)
@@ -216,50 +220,48 @@ class CythonObjectDescription(ObjectDescription[str]):
     def _signature_name_node(
         self, display_signature: str, shown_name: str, qualified_name: str
     ) -> addnodes.desc_name:
-        """Return the signature's name node, with each type name as a cross-reference."""
+        """Return the signature's name node, with each type name and a value that names an
+        object as a cross-reference."""
         span = _name_span(display_signature, self.objtype, shown_name)
         if span is None:
             return addnodes.desc_name(display_signature, display_signature)
         types = signature_type_names(display_signature, self.objtype, *span)
-        if not types:
+        value = signature_value_name(display_signature, self.objtype, *span)
+        spans = [(type_span, False) for type_span in types]
+        if value is not None:
+            spans.append((value, True))
+        if not spans:
             return addnodes.desc_name(display_signature, display_signature)
+        spans.sort(key=lambda item: item[0].start)
         scope = self.options.get("type-scope") or qualified_name.rpartition(".")[0]
         module = self.env.ref_context.get(CURRENT_MODULE_KEY, "")
         imports = self._type_imports()
         children: list[nodes.Node] = []
         position = 0
-        for type_span in types:
-            if type_span.start > position:
-                children.append(nodes.Text(display_signature[position : type_span.start]))
-            word = type_span.name
-            first = word.split(".", 1)[0]
-            imported = imports.get(first)
-            if imported is not None:
-                imported += word[len(first) :]
-            xref = addnodes.pending_xref(
-                "",
-                nodes.Text(word),
-                refdomain=CythonDomain.name,
-                reftype="type",
-                reftarget=imported or word,
-                refexplicit=False,
-                refwarn=False,
+        for name_span, is_value in spans:
+            if name_span.start > position:
+                children.append(nodes.Text(display_signature[position : name_span.start]))
+            children.append(
+                _signature_xref(
+                    name_span,
+                    is_value=is_value,
+                    scope=scope,
+                    module=module,
+                    imports=imports,
+                    owner=qualified_name,
+                )
             )
-            xref[SIGNATURE_TYPE_KEY] = True
-            xref[_SIGNATURE_WRITTEN_KEY] = word
-            xref[_SIGNATURE_SCOPE_KEY] = scope
-            xref[_SIGNATURE_MODULE_KEY] = module
-            if imported is not None:
-                xref[_SIGNATURE_IMPORTED_KEY] = imported
-            children.append(xref)
-            position = type_span.end
+            position = name_span.end
         if position < len(display_signature):
             children.append(nodes.Text(display_signature[position:]))
-        logger.debug(
-            "Signature of %s links types %s",
-            qualified_name,
-            [type_span.name for type_span in types],
-        )
+        if types:
+            logger.debug(
+                "Signature of %s links types %s",
+                qualified_name,
+                [type_span.name for type_span in types],
+            )
+        if value is not None:
+            logger.debug("Signature of %s links value %s", qualified_name, value.name)
         return addnodes.desc_name(display_signature, "", *children)
 
     def _type_imports(self) -> dict[str, str]:
@@ -647,6 +649,16 @@ _SIGNATURE_MODULE_KEY = "cython:signature-module"
 _SIGNATURE_IMPORTED_KEY = "cython:signature-imported"
 _SIGNATURE_WRITTEN_KEY = "cython:signature-written"
 _SIGNATURE_TYPE_OBJECTS = ("type", "struct", "union", "enum", "ctypedef", "class", "exception")
+# Signature value links: a ``cython:obj`` pending_xref marked with this attribute
+# resolves to any object, and is silent when nothing matches.
+SIGNATURE_VALUE_KEY = "cython:signature-value"
+# The object whose signature holds the value; a value never links to it.
+_SIGNATURE_OWNER_KEY = "cython:signature-owner"
+# Value lookup order when one name matches several objects: constants first.
+_SIGNATURE_VALUE_OBJECTS = (
+    "data", "enumerator", "field", "property", "function", "decorator",
+    "class", "exception", "type", "struct", "union", "enum", "ctypedef", "module",
+)  # fmt: skip
 
 
 class CythonDomain(Domain):
@@ -1042,17 +1054,17 @@ class CythonDomain(Domain):
         contnode: nodes.Element,
     ) -> nodes.reference | None:
         logger.debug("Resolving Cython %s cross-reference to %r", typ, target)
-        if node.get(SIGNATURE_TYPE_KEY):
-            signature_type = self._signature_type(node)
-            if signature_type is None:
+        if node.get(SIGNATURE_TYPE_KEY) or node.get(SIGNATURE_VALUE_KEY):
+            signature_target = self._signature_target(node)
+            if signature_target is None:
                 return None
             return make_refnode(
                 builder,
                 fromdocname,
-                signature_type.docname,
-                signature_type.anchor,
+                signature_target.docname,
+                signature_target.anchor,
                 contnode,
-                signature_type.qualified_name,
+                signature_target.qualified_name,
             )
         if typ == _OBJ_ROLE:
             # ``objtypes_for_role`` knows no object type for ``obj``: it matches all.
@@ -1163,31 +1175,44 @@ class CythonDomain(Domain):
         logger.debug("Cython any-reference %r: %d match(es)", target, len(results))
         return results
 
-    def _signature_type(self, node: pending_xref) -> CythonObject | None:
-        """Resolve a type name in a signature, or return None to show it as text."""
+    def _signature_target(self, node: pending_xref) -> CythonObject | None:
+        """Resolve a type or value name in a signature, or return None to show it as
+        text."""
+        kind = "value" if node.get(SIGNATURE_VALUE_KEY) else "type"
+        object_types = (
+            _SIGNATURE_VALUE_OBJECTS if kind == "value" else _SIGNATURE_TYPE_OBJECTS
+        )
+        ordered = self._sorted_objects(object_types)
+        owner = node.get(_SIGNATURE_OWNER_KEY, "")
         word = node.get(_SIGNATURE_WRITTEN_KEY) or node["reftarget"]
         imported = node.get(_SIGNATURE_IMPORTED_KEY)
         if imported:
-            found = self._exact_type(imported)
+            found = _exact_object(imported, ordered, owner)
             if found is not None:
-                logger.debug("Cython signature type %r is the imported %s", word, imported)
+                logger.debug(
+                    "Cython signature %s %r is the imported %s", kind, word, imported
+                )
                 return found
         scope = node.get(_SIGNATURE_SCOPE_KEY, "")
         while scope:
-            found = self._exact_type(f"{scope}.{word}")
+            found = _exact_object(f"{scope}.{word}", ordered, owner)
             if found is not None:
-                logger.debug("Cython signature type %r found in scope %s", word, scope)
+                logger.debug(
+                    "Cython signature %s %r found in scope %s", kind, word, scope
+                )
                 return found
             scope = scope.rpartition(".")[0]
-        found = self._exact_type(word)
+        found = _exact_object(word, ordered, owner)
         if found is not None:
-            logger.debug("Cython signature type %r is fully qualified", word)
+            logger.debug("Cython signature %s %r is fully qualified", kind, word)
             return found
         module = node.get(_SIGNATURE_MODULE_KEY)
         if module:
-            found = self._exact_type(f"{module}.{word}")
+            found = _exact_object(f"{module}.{word}", ordered, owner)
             if found is not None:
-                logger.debug("Cython signature type %r found in module %s", word, module)
+                logger.debug(
+                    "Cython signature %s %r found in module %s", kind, word, module
+                )
                 return found
         if not imported:
             matches = {
@@ -1195,52 +1220,43 @@ class CythonDomain(Domain):
                 for obj in _without_shadowed_aliases(
                     [
                         obj
-                        for obj in self._sorted_types()
+                        for obj in ordered
                         if obj.qualified_name.endswith(f".{word}")
+                        and obj.qualified_name != owner
                     ]
                 )
             }
             if len(matches) == 1:
                 found = next(iter(matches.values()))
                 logger.debug(
-                    "Cython signature type %r is the only match %s",
+                    "Cython signature %s %r is the only match %s",
+                    kind,
                     word,
                     found.qualified_name,
                 )
                 return found
             if matches:
                 logger.debug(
-                    "Cython signature type %r is ambiguous: %s", word, sorted(matches)
+                    "Cython signature %s %r is ambiguous: %s", kind, word, sorted(matches)
                 )
                 return None
         logger.debug(
-            "Cython signature type %r is not documented; showing it as text", word
+            "Cython signature %s %r is not documented; showing it as text", kind, word
         )
         return None
 
-    def _sorted_types(self) -> list[CythonObject]:
-        """Type-like objects in a deterministic order: documented names before aliases,
-        then object type, docname, anchor."""
+    def _sorted_objects(self, object_types: tuple[str, ...]) -> list[CythonObject]:
+        """Objects of ``object_types`` in a deterministic order: documented names before
+        aliases, then the order of ``object_types``, docname, anchor."""
         return sorted(
-            (
-                obj
-                for obj in self.objects.values()
-                if obj.object_type in _SIGNATURE_TYPE_OBJECTS
-            ),
+            (obj for obj in self.objects.values() if obj.object_type in object_types),
             key=lambda obj: (
                 obj.aliased,
-                _SIGNATURE_TYPE_OBJECTS.index(obj.object_type),
+                object_types.index(obj.object_type),
                 obj.docname,
                 obj.anchor,
             ),
         )
-
-    def _exact_type(self, name: str) -> CythonObject | None:
-        """Return the type-like object named exactly ``name``, if any."""
-        for obj in self._sorted_types():
-            if obj.qualified_name == name:
-                return obj
-        return None
 
     def _candidates(self, object_types: Iterable[str], target: str) -> list[CythonObject]:
         """Objects of ``object_types`` named ``target``, else ending with ``.target``."""
@@ -1291,6 +1307,53 @@ def _keeps_existing(existing: CythonObject, new: CythonObject) -> bool:
         "an alias" if existing.aliased else "a documented object",
     )
     return True
+
+
+def _signature_xref(
+    name_span: TypeNameSpan,
+    *,
+    is_value: bool,
+    scope: str,
+    module: str,
+    imports: dict[str, str],
+    owner: str,
+) -> addnodes.pending_xref:
+    """Return the cross-reference of a type name or a value in a signature."""
+    word = name_span.name
+    first = word.split(".", 1)[0]
+    imported = imports.get(first)
+    if imported is not None:
+        imported += word[len(first) :]
+    xref = addnodes.pending_xref(
+        "",
+        nodes.Text(word),
+        refdomain=CythonDomain.name,
+        reftype=_OBJ_ROLE if is_value else "type",
+        reftarget=imported or word,
+        refexplicit=False,
+        refwarn=False,
+    )
+    if is_value:
+        xref[SIGNATURE_VALUE_KEY] = True
+        xref[_SIGNATURE_OWNER_KEY] = owner
+    else:
+        xref[SIGNATURE_TYPE_KEY] = True
+    xref[_SIGNATURE_WRITTEN_KEY] = word
+    xref[_SIGNATURE_SCOPE_KEY] = scope
+    xref[_SIGNATURE_MODULE_KEY] = module
+    if imported is not None:
+        xref[_SIGNATURE_IMPORTED_KEY] = imported
+    return xref
+
+
+def _exact_object(
+    name: str, ordered: list[CythonObject], owner: str = ""
+) -> CythonObject | None:
+    """Return the first object of ``ordered`` named exactly ``name``, except ``owner``."""
+    for obj in ordered:
+        if obj.qualified_name == name and obj.qualified_name != owner:
+            return obj
+    return None
 
 
 def _without_shadowed_aliases(objects: list[CythonObject]) -> list[CythonObject]:
