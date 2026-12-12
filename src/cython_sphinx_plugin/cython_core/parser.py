@@ -1111,6 +1111,12 @@ def _declarations_from_tree(
                 collector.exclude(member_parent, str(getattr(target, "name", target)))
         elif isinstance(node, CFuncDefNode):
             c_function(node, member_parent)
+            # The body holds local variables, not members (as for a Python ``def``).
+            logger.debug(
+                "Not scanning the body of C function %s for data",
+                getattr(getattr(node, "entry", None), "qualified_name", None),
+            )
+            return
 
         for child in _child_nodes(node):
             visit(child, current_parent)

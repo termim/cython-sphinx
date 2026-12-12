@@ -109,6 +109,89 @@ def test_names_bound_otherwise_are_not_data(parse_module) -> None:
     assert not any(name.startswith("mod.__") for name in data_names), data_names
 
 
+# --- Locals of C functions ----------------------------------------------------
+
+
+def test_locals_of_cdef_methods_are_not_class_attributes(parse_module) -> None:
+    result = _parse(
+        parse_module,
+        "cdef class C:\n"
+        "    cdef work(self, x):\n"
+        "        method_local = list()\n"
+        "        if x:\n"
+        "            method_nested = 1\n"
+        "        return method_local\n"
+        "\n"
+        "    cpdef pwork(self):\n"
+        "        cp_local = 1\n"
+        "        return cp_local\n",
+    )
+
+    names = {item.qualified_name for item in result.declarations}
+    assert names == {"mod.C", "mod.C.work", "mod.C.pwork"}
+
+
+def test_locals_of_used_module_cdef_functions_are_not_variables(parse_module) -> None:
+    # The def calls the cdef functions: Cython drops unused module-level cdef functions
+    # before the tree is captured, which would hide their bodies from the parser.
+    result = _parse(
+        parse_module,
+        "cdef bytes typed_ret(s):\n"
+        "    try:\n"
+        '        decoded = s.decode("a")\n'
+        "        return decoded\n"
+        "    except Exception:\n"
+        "        return None\n"
+        "\n"
+        "cdef documented(value):\n"
+        '    """Doc."""\n'
+        "    text = str(value)\n"
+        "    return text\n"
+        "\n"
+        "cpdef int counted():\n"
+        "    total = 3\n"
+        "    return total\n"
+        "\n"
+        "def user():\n"
+        '    return typed_ret(b""), documented(1), counted()\n',
+    )
+
+    variables = [
+        item.qualified_name for item in result.declarations if item.kind == "variable"
+    ]
+    assert variables == []
+    kinds = {item.qualified_name: item.kind for item in result.declarations}
+    for name in ("mod.typed_ret", "mod.documented", "mod.counted", "mod.user"):
+        assert kinds[name] == "function"
+
+
+def test_pxd_attribute_is_not_matched_against_a_method_local(parse_module) -> None:
+    pxd = "cdef class C:\n    cdef tuple names\n    cdef fill(self)\n"
+    pyx = (
+        "cdef class C:\n"
+        "    def __cinit__(self):\n"
+        "        self.names = None\n"
+        "\n"
+        "    cdef fill(self):\n"
+        "        names = list()\n"
+        "        names.append(1)\n"
+        "        self.names = tuple(names)\n"
+    )
+
+    result = _parse(parse_module, pyx, **{"mod.pxd": pxd})
+
+    mismatches = [
+        issue.code
+        for issue in result.diagnostics
+        if issue.code == "implementation-signature-mismatch"
+    ]
+    assert mismatches == []
+    names = [item for item in result.declarations if item.qualified_name == "mod.C.names"]
+    assert len(names) == 1
+    assert names[0].kind == "field"
+    assert names[0].source_path.name == "mod.pxd"
+
+
 def test_lambda_with_defaults_keeps_its_value(parse_module) -> None:
     declarations = _declarations(parse_module, "F = lambda x=1, *, k=2: x  #: F doc\n")
 
