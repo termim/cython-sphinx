@@ -49,6 +49,40 @@ def test_module_cdef_variable_is_a_variable(document_module, suffix: str) -> Non
     assert ratio.line == 2
 
 
+@SOURCE_SUFFIXES
+def test_object_typed_variables_are_spelled_as_written(
+    document_module, suffix: str
+) -> None:
+    result = _document(
+        document_module,
+        {
+            f"mod.{suffix}": (
+                "cdef object anything\n"
+                "cdef tuple names\n"
+                "cdef dict table\n"
+                "cdef bytes raw\n"
+                "cdef bint flag\n"
+                "cdef int[:] view\n"
+            )
+        },
+    )
+
+    declarations = _by_name(result)
+    anything = declarations["mod.anything"]
+    assert anything.signature == "cdef object anything"
+    assert anything.type_spelling == "object"
+    names = declarations["mod.names"]
+    assert names.signature == "cdef tuple names"
+    assert names.type_spelling == "tuple"
+    assert names.signature_key == ("tuple",)
+    assert names.untyped_signature == "cdef names"
+    assert declarations["mod.table"].signature == "cdef dict table"
+    assert declarations["mod.raw"].signature == "cdef bytes raw"
+    # C types keep their spelling: ``bint`` is not shown as ``bool``.
+    assert declarations["mod.flag"].signature == "cdef bint flag"
+    assert declarations["mod.view"].signature == "cdef int[:] view"
+
+
 def test_python_global_is_a_python_variable(document_module) -> None:
     result = _document(document_module, {"mod.pyx": "x = 5\ncdef int counter\n"})
 
@@ -93,6 +127,70 @@ def test_struct_and_its_fields(document_module, suffix: str) -> None:
         assert field.member_parent == "mod.Point"
         assert field.signature == f"double {name}"
         assert field.line == line
+
+
+@SOURCE_SUFFIXES
+def test_extension_type_attributes_are_spelled_as_written(
+    document_module, suffix: str
+) -> None:
+    result = _document(
+        document_module,
+        {
+            f"mod.{suffix}": (
+                "ctypedef unsigned char BYTE\n"
+                "\n"
+                "cdef struct node:\n"
+                "    node *next\n"
+                "    BYTE *value\n"
+                "    const char *name\n"
+                "\n"
+                "cdef class C:\n"
+                "    cdef public tuple names\n"
+                "    cdef readonly object obj\n"
+                "    cdef C other\n"
+                "    cdef list items\n"
+                "    cdef node *head\n"
+                "    cdef bint ok\n"
+                "    cdef readonly untyped\n"
+                "    cdef public int[:] mv\n"
+            )
+        },
+    )
+
+    declarations = _by_name(result)
+    signatures = {
+        name: declarations[f"mod.{name}"].signature
+        for name in (
+            "C.names",
+            "C.obj",
+            "C.other",
+            "C.items",
+            "C.head",
+            "C.ok",
+            "C.untyped",
+            "C.mv",
+            "node.next",
+            "node.value",
+            "node.name",
+        )
+    }
+    assert signatures == {
+        "C.names": "tuple names",
+        "C.obj": "object obj",
+        "C.other": "C other",
+        "C.items": "list items",
+        "C.head": "node * head",
+        "C.ok": "bint ok",
+        # An untyped attribute is a Python object.
+        "C.untyped": "object untyped",
+        "C.mv": "int[:] mv",
+        "node.next": "node * next",
+        "node.value": "BYTE * value",
+        "node.name": "const char * name",
+    }
+    names = declarations["mod.C.names"]
+    assert names.type_spelling == "tuple"
+    assert names.signature_key == ("tuple",)
 
 
 def test_ctypedef_and_packed_structs(document_module) -> None:

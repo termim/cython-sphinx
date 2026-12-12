@@ -540,7 +540,7 @@ def _declarations_from_scope(
         ):
             entry_path, line = _entry_location(entry)
             if entry_path == source_path and line is not None:
-                type_spelling = str(entry.type)
+                type_spelling = _type_spelling(entry.type)
                 declarations.append(
                     Declaration(
                         qualified_name=qualified_name,
@@ -609,6 +609,24 @@ def _skipped_c_entry(entry: Any, source_path: Path) -> bool:
     return False
 
 
+def _type_spelling(c_type: Any) -> str:
+    """Spell a variable's or field's type as Cython source writes it.
+
+    ``str(type)`` names Python object types the compiler's way (``Python object``,
+    ``tuple object``); the Cython declaration spelling is ``object`` and ``tuple``.
+    C types are spelled alike either way.
+    """
+    try:
+        spelling = str(c_type.declaration_code("", pyrex=1)).strip()
+    except (AttributeError, TypeError):  # a compiler type without a Cython spelling
+        logger.debug("No Cython spelling of type %r; using str()", c_type, exc_info=True)
+        return str(c_type)
+    if not spelling:
+        logger.debug("Empty Cython spelling of type %r; using str()", c_type)
+        return str(c_type)
+    return spelling
+
+
 def _is_internal_name(name: str) -> bool:
     """Return whether ``name`` is a name Cython generates for its own helpers."""
     return name.startswith(("__pyx_", "__Pyx"))
@@ -618,7 +636,7 @@ def _variable_declaration(
     entry: Any, source_path: Path, module_name: str
 ) -> Declaration:
     """Build the declaration of a module-level ``cdef`` variable."""
-    type_spelling = str(entry.type)
+    type_spelling = _type_spelling(entry.type)
     visibility = str(entry.visibility)
     words = ["cdef"]
     if visibility in {"public", "extern"}:
@@ -686,7 +704,7 @@ def _struct_declarations(
     for member in type_scope.var_entries:
         if _skipped_c_entry(member, source_path):
             continue
-        type_spelling = str(member.type)
+        type_spelling = _type_spelling(member.type)
         declarations.append(
             _c_declaration(
                 member,
