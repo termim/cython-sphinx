@@ -30,6 +30,10 @@ CYTHON_EVENTS: Final = (SKIP_MEMBER, PROCESS_DOCSTRING, PROCESS_SIGNATURE, PROCE
 
 _AUTODOC_SKIP_MEMBER: Final = "autodoc-skip-member"
 _AUTODOC_PROCESS_DOCSTRING: Final = "autodoc-process-docstring"
+_AUTODOC_PROCESS_SIGNATURE: Final = "autodoc-process-signature"
+_AUTODOC_PROCESS_BASES: Final = "autodoc-process-bases"
+# Signatures that may take a ``-> annotation`` added by an autodoc handler.
+_PYTHON_SIGNATURE_PREFIXES: Final = ("def ", "async def ", "class ")
 
 EventWhat = Literal[
     "module",
@@ -234,13 +238,21 @@ def process_signature(
     options: CythonEventOptions,
     signature: str,
 ) -> str:
-    """Return the first string a ``cython-process-signature`` handler returns."""
+    """Return the signature after ``cython-process-signature`` and its autodoc bridge.
+
+    The first string a ``cython-process-signature`` handler returns replaces the
+    signature; then, when the bridge is on, ``autodoc-process-signature`` receives
+    autodoc's ``args`` and ``retann`` and may return a replacement pair.
+    """
     result = _emit_firstresult(
         app, PROCESS_SIGNATURE, name, (what, name, None, options, signature)
     )
-    if result is None:
-        return signature
-    if not isinstance(result, str):
+    if isinstance(result, str):
+        logger.debug(
+            "Signature of %s changed by event handlers: %r -> %r", name, signature, result
+        )
+        signature = result
+    elif result is not None:
         logger.warning(
             "Ignoring non-string result %r of %s for %s.",
             result,
@@ -249,9 +261,104 @@ def process_signature(
             type="cython",
             subtype="event",
         )
+    if _bridge_enabled(app):
+        signature = _autodoc_process_signature(app, what, name, options, signature)
+    return signature
+
+
+def _autodoc_process_signature(
+    app: Sphinx,
+    what: EventWhat,
+    name: str,
+    options: CythonEventOptions,
+    signature: str,
+) -> str:
+    """Emit ``autodoc-process-signature`` and apply an ``(args, retann)`` result."""
+    head, args, tail, retann = _signature_parts(signature)
+    result = _emit_firstresult(
+        app, _AUTODOC_PROCESS_SIGNATURE, name, (what, name, None, options, args, retann)
+    )
+    if result is None:
         return signature
-    logger.debug("Signature of %s changed by event handlers: %r -> %r", name, signature, result)
-    return result
+    if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], str)):
+        logger.warning(
+            "Ignoring result %r of %s for %s: expected an (args, retann) pair.",
+            result,
+            _AUTODOC_PROCESS_SIGNATURE,
+            name,
+            type="cython",
+            subtype="event",
+        )
+        return signature
+    new_args, new_retann = result
+    joined = _joined_signature(
+        head,
+        args,
+        tail,
+        retann,
+        new_args,
+        new_retann if isinstance(new_retann, str) else "",
+        name,
+    )
+    if joined != signature:
+        logger.debug(
+            "Signature of %s changed by autodoc handlers: %r -> %r", name, signature, joined
+        )
+    return joined
+
+
+def _signature_parts(signature: str) -> tuple[str, str | None, str, str]:
+    """Split a signature into ``(head, args, tail, retann)``.
+
+    ``args`` is the text from the first ``(`` to its matching ``)``, or None when there
+    is none; ``retann`` is the text after ``->`` in ``tail``, else ``""``.
+    """
+    start = signature.find("(")
+    if start < 0:
+        return signature, None, "", ""
+    depth = 0
+    end = len(signature)
+    for index in range(start, len(signature)):
+        character = signature[index]
+        if character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    tail = signature[end:]
+    _, arrow, retann = tail.partition("->")
+    return signature[:start], signature[start:end], tail, retann.strip() if arrow else ""
+
+
+def _joined_signature(
+    head: str,
+    args: str | None,
+    tail: str,
+    old_retann: str,
+    new_args: str,
+    new_retann: str,
+    name: str,
+) -> str:
+    """Rebuild a signature with a handler's ``args`` and return annotation."""
+    if args is None:
+        if new_args:
+            logger.debug("Ignoring args %r for %s, which has no parameter list", new_args, name)
+        args = ""
+    else:
+        args = new_args
+    if new_retann != old_retann:
+        if "->" in tail:
+            before, _, _ = tail.partition("->")
+            tail = f"{before}-> {new_retann}" if new_retann else before.rstrip()
+        elif new_retann and head.startswith(_PYTHON_SIGNATURE_PREFIXES):
+            tail = f"{tail} -> {new_retann}"
+        elif new_retann:
+            logger.debug(
+                "Ignoring return annotation %r for C signature of %s", new_retann, name
+            )
+    return f"{head}{args}{tail}"
 
 
 def process_bases(
@@ -260,13 +367,16 @@ def process_bases(
     options: CythonEventOptions,
     bases: list[str],
 ) -> list[str]:
-    """Let ``cython-process-bases`` handlers edit ``bases`` in place.
+    """Let ``cython-process-bases`` handlers, then autodoc's, edit ``bases`` in place.
 
-    autodoc's ``autodoc-process-bases`` is not emitted: its handlers expect classes.
+    ``autodoc-process-bases`` handlers receive base names (strings), not classes.
     """
     before = list(bases)
     logger.debug("Emitting %s for %s with %s", PROCESS_BASES, name, bases)
     app.emit(PROCESS_BASES, name, None, options, bases)
+    if _bridge_enabled(app):
+        logger.debug("Emitting %s for %s with %s", _AUTODOC_PROCESS_BASES, name, bases)
+        app.emit(_AUTODOC_PROCESS_BASES, name, None, options, bases)
     if bases != before:
         logger.debug("Bases of %s changed by event handlers: %s -> %s", name, before, bases)
     return bases

@@ -162,7 +162,10 @@ def register_config(app: Sphinx) -> None:
         True,
         "env",
         types=(bool,),
-        description="Also emit autodoc-process-docstring and autodoc-skip-member.",
+        description=(
+            "Also emit autodoc-process-docstring, autodoc-skip-member, "
+            "autodoc-process-signature, and autodoc-process-bases."
+        ),
     )
     app.add_config_value(
         "cython_default_options",
