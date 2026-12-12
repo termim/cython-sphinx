@@ -748,18 +748,7 @@ class CythonDomain(Domain):
             object_types = list(self.object_types)
         else:
             object_types = self.objtypes_for_role(typ) or []
-        typed_objects = [
-            obj
-            for obj in self.objects.values()
-            if obj.object_type in object_types
-        ]
-        candidates = [obj for obj in typed_objects if obj.qualified_name == target]
-        if not candidates:
-            candidates = [
-                obj
-                for obj in typed_objects
-                if obj.qualified_name.endswith(f".{target}")
-            ]
+        candidates = self._candidates(object_types, target)
 
         if not candidates:
             logger.debug("No Cython target found for %s:%s", typ, target)
@@ -830,6 +819,53 @@ class CythonDomain(Domain):
             contnode,
             obj.qualified_name,
         )
+
+    def resolve_any_xref(
+        self,
+        env: BuildEnvironment,
+        fromdocname: str,
+        builder: Builder,
+        target: str,
+        node: pending_xref,
+        contnode: nodes.Element,
+    ) -> list[tuple[str, nodes.reference]]:
+        """Return every Cython object ``target`` names, as the Python domain does.
+
+        Sphinx's ``any`` role links a single match and warns about none or several, so
+        nothing is reported here.
+        """
+        results: list[tuple[str, nodes.reference]] = []
+        for obj in self._candidates(self.object_types, target):
+            role = self.role_for_objtype(obj.object_type)
+            if role is None:
+                logger.debug("Cython %s has no role for the any role", obj.object_type)
+                continue
+            reference = make_refnode(
+                builder,
+                fromdocname,
+                obj.docname,
+                obj.anchor,
+                contnode,
+                obj.qualified_name,
+            )
+            results.append((f"cython:{role}", reference))
+        logger.debug("Cython any-reference %r: %d match(es)", target, len(results))
+        return results
+
+    def _candidates(self, object_types: Iterable[str], target: str) -> list[CythonObject]:
+        """Objects of ``object_types`` named ``target``, else ending with ``.target``."""
+        wanted = set(object_types)
+        typed_objects = [
+            obj for obj in self.objects.values() if obj.object_type in wanted
+        ]
+        candidates = [obj for obj in typed_objects if obj.qualified_name == target]
+        if not candidates:
+            candidates = [
+                obj
+                for obj in typed_objects
+                if obj.qualified_name.endswith(f".{target}")
+            ]
+        return candidates
 
     def get_objects(self) -> Iterator[tuple[str, str, str, str, str, int]]:
         logger.debug("Enumerating %d Cython domain object(s)", len(self.objects))
