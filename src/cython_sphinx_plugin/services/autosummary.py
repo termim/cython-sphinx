@@ -46,7 +46,6 @@ DirectiveKind = Literal[
 ]
 ItemKind = DeclarationKind | Literal["module"]
 
-_STAR_KINDS = frozenset({"var_positional", "var_keyword"})
 # Every candidate of a module, so that any declaration can be looked up by name.
 _LOOKUP_OPTIONS = MemberOptions(
     members=ALL,
@@ -357,19 +356,16 @@ def _docstring(
 def _declared_parameters(
     declaration: Declaration, members: Iterable[Declaration]
 ) -> str | None:
-    """Untyped parameters of a function (no receiver) or a class constructor."""
+    """Untyped parameters of a function or a class constructor.
+
+    The parser has already dropped the receiver of a method; a static method keeps its
+    first parameter.
+    """
     if is_class(declaration):
         return constructor_parameters(declaration, members, typed=False)
     if declaration.kind != "function" or declaration.parameters is None:
         return None
-    parameters = declaration.parameters
-    if (
-        declaration.member_parent is not None
-        and parameters
-        and parameters[0].kind not in _STAR_KINDS
-    ):
-        parameters = parameters[1:]
-    return format_parameters(parameters, typed=False)
+    return format_parameters(declaration.parameters, typed=False)
 
 
 def _signature_names(

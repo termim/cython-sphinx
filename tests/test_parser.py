@@ -235,7 +235,7 @@ def test_python_declarations_are_parsed_from_pyx(document_module, tmp_path: Path
 
     assert close.kind == "function"
     assert close.member_parent == "sample.Widget"
-    assert close.signature == "def close(self, timeout: int=1) -> None"
+    assert close.signature == "def close(timeout: int=1) -> None"
     assert close.docstring == "Close it."
 
     assert method.kind == "function"

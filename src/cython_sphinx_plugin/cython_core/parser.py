@@ -36,6 +36,12 @@ from cython_sphinx_plugin.cython_core.doc_comments import (
     DocComments,
     read_doc_comments,
 )
+from cython_sphinx_plugin.cython_core.function_headers import (
+    FunctionHeader,
+    FunctionHeaders,
+    WrittenParameter,
+    read_function_headers,
+)
 from cython_sphinx_plugin.cython_core.source_blocks import SourceBlocks, read_source_blocks
 from cython_sphinx_plugin.cython_core.model import (
     DECLARATION_KINDS,
@@ -51,6 +57,7 @@ from cython_sphinx_plugin.cython_core.model import (
     Parameter,
     ParseDiagnostic,
     ParseStageMetadata,
+    SignatureParts,
 )
 from cython_sphinx_plugin.cython_core.parse_cache import cached_parse
 from cython_sphinx_plugin.cython_core.python_data import PythonDataCollector
@@ -59,7 +66,7 @@ from cython_sphinx_plugin.cython_core.type_comments import (
     TypeComments,
     read_type_comments,
 )
-from cython_sphinx_plugin.cython_core.signatures import format_parameters
+from cython_sphinx_plugin.cython_core.signatures import format_signature
 from cython_sphinx_plugin.services.source_resolver import ModuleSources
 
 _DIAGNOSTIC_LOCATION = re.compile(
@@ -378,6 +385,7 @@ def _parse_file(
     comments = read_doc_comments(source_path)
     texts = read_assignment_texts(source_path)
     type_comments = read_type_comments(source_path)
+    headers = read_function_headers(source_path)
     module_all, all_diagnostic = _module_all(module_node, source_path, module_name)
     imports = _imported_names(
         module_node,
@@ -385,7 +393,9 @@ def _parse_file(
         is_package=source_path.stem == "__init__",
     )
     if hasattr(module_node, "scope"):
-        declarations.extend(_declarations_from_scope(module_node.scope, source_path))
+        declarations.extend(
+            _declarations_from_scope(module_node.scope, source_path, headers=headers)
+        )
         declarations.extend(
             _declarations_from_tree(
                 module_node,
@@ -394,6 +404,7 @@ def _parse_file(
                 texts=texts,
                 comments=comments,
                 type_comments=type_comments,
+                headers=headers,
             )
         )
         declarations.extend(
@@ -460,6 +471,8 @@ def _declarations_from_scope(
     scope: Any,
     source_path: Path,
     member_parent: str | None = None,
+    *,
+    headers: FunctionHeaders = FunctionHeaders(),
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
     for entry in scope.entries.values():
@@ -491,6 +504,7 @@ def _declarations_from_scope(
                         class_scope,
                         source_path,
                         member_parent=qualified_name,
+                        headers=headers,
                     )
                 )
             continue
@@ -514,6 +528,7 @@ def _declarations_from_scope(
                         line=line,
                         member_parent=member_parent,
                         markers=_c_method_markers(alternative),
+                        headers=headers,
                     )
                 )
             continue
@@ -854,6 +869,7 @@ def _declarations_from_tree(
     texts: AssignmentTexts,
     comments: DocComments,
     type_comments: TypeComments = TypeComments(),
+    headers: FunctionHeaders = FunctionHeaders(),
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
     # ``typing.overload`` stubs by qualified name, attached to the implementation.
@@ -920,6 +936,10 @@ def _declarations_from_tree(
             _is_async_def(node),
         )
         parameters, return_type = _python_parameters(node, str(node.name))
+        header = _written_header(headers, str(node.name), line, parameters, qualified_name)
+        if header is not None:
+            parameters = _written_python_parameters(parameters, header)
+            return_type = header.return_annotation
         comment = type_comments.for_function(str(node.name), line)
         if comment is not None:
             parameters, return_type = _with_type_comment(
@@ -929,15 +949,17 @@ def _declarations_from_tree(
                 comment,
                 is_method=member_parent is not None,
             )
+        parameters = _without_receiver_parameter(
+            qualified_name, parameters, member_parent=member_parent, markers=markers
+        )
         logger.debug(
             "Parameters of %s: %s; return %s", qualified_name, parameters, return_type
         )
+        parts = _python_signature_parts(node)
         declaration = Declaration(
             qualified_name=qualified_name,
             kind="function",
-            signature=_python_function_signature(
-                node, parameters, return_type, typed=True
-            ),
+            signature=format_signature(parts, parameters, return_type, typed=True),
             type_spelling=None,
             docstring=_text(getattr(node, "doc", None)),
             visibility=str(getattr(node, "visibility", "public")),
@@ -947,10 +969,11 @@ def _declarations_from_tree(
             signature_key=("python",),
             parameters=parameters,
             return_type=return_type,
-            untyped_signature=_python_function_signature(
-                node, parameters, return_type, typed=False
+            untyped_signature=format_signature(
+                parts, parameters, return_type, typed=False
             ),
             markers=markers,
+            signature_parts=parts,
         )
         if decorators & _OVERLOAD_DECORATORS:
             logger.debug("Overload of %s: %s", qualified_name, declaration.signature)
@@ -977,6 +1000,7 @@ def _declarations_from_tree(
                 line=line,
                 member_parent=member_parent,
                 markers=_c_method_markers(entry),
+                headers=headers,
             )
         )
 
@@ -1776,7 +1800,13 @@ def _function_declaration(
     line: int,
     member_parent: str | None,
     markers: tuple[DeclarationMarker, ...] = (),
+    headers: FunctionHeaders = FunctionHeaders(),
 ) -> Declaration:
+    """Return a ``cdef``/``cpdef`` function spelled from its header as written.
+
+    The compiler's analysed types give the structure (``signature_key``, the keyword);
+    without a matching header the signature keeps the compiler's spelling.
+    """
     return_type = str(function_type.return_type)
     argument_types = tuple(str(argument.type) for argument in function_type.args)
     parameters = tuple(
@@ -1784,24 +1814,28 @@ def _function_declaration(
         for argument in function_type.args
     )
     varargs = bool(function_type.has_varargs)
-
     prefix = "cpdef" if function_type.is_overridable else "cdef"
-    suffix = ""
-    exception_value = function_type.exception_value
-    if function_type.exception_check == "+":
-        suffix += " except +"
-    elif exception_value is not None:
-        exception_marker = "?" if function_type.exception_check else ""
-        suffix += f" except{exception_marker} {exception_value}"
-    elif function_type.exception_check:
-        suffix += " except *"
-    if function_type.nogil:
-        suffix += " nogil"
-    typed_parameters = format_parameters(parameters, typed=True, varargs=varargs)
-    untyped_parameters = format_parameters(parameters, typed=False, varargs=varargs)
-    signature = f"{prefix} {return_type} {function_name}({typed_parameters}){suffix}"
-    untyped_signature = f"{prefix} {function_name}({untyped_parameters}){suffix}"
-    hint_return_type = None if return_type == "void" else return_type
+
+    header = _written_header(headers, function_name, line, parameters, qualified_name)
+    if header is None:
+        parts = _compiler_signature_parts(prefix, function_name, function_type)
+        hint_return_type = None if return_type == "void" else return_type
+    else:
+        parameters = _written_c_parameters(parameters, header)
+        written_return = header.return_text
+        parts = SignatureParts(
+            head=" ".join(part for part in (prefix, written_return, function_name) if part),
+            untyped_head=f"{prefix} {function_name}",
+            tail=f" {header.tail}" if header.tail else "",
+            varargs=varargs,
+        )
+        hint_return_type = None if written_return in (None, "void") else written_return
+    parameters = _without_receiver_parameter(
+        qualified_name, parameters, member_parent=member_parent, markers=markers
+    )
+    signature = format_signature(parts, parameters, None, typed=True)
+    untyped_signature = format_signature(parts, parameters, None, typed=False)
+    logger.debug("Written signature of %s: %s", qualified_name, signature)
     logger.debug(
         "Parameters of %s: %s; return %s", qualified_name, parameters, hint_return_type
     )
@@ -1828,7 +1862,154 @@ def _function_declaration(
         return_type=hint_return_type,
         untyped_signature=untyped_signature,
         markers=markers,
+        signature_parts=parts,
     )
+
+
+def _without_receiver_parameter(
+    qualified_name: str,
+    parameters: tuple[Parameter, ...],
+    *,
+    member_parent: str | None,
+    markers: tuple[DeclarationMarker, ...],
+) -> tuple[Parameter, ...]:
+    """Drop the receiver of an instance or class method, as autodoc does.
+
+    Static methods and functions keep their first parameter, and so does a method whose
+    first parameter is ``*args`` or ``**kwargs``.
+    """
+    if (
+        member_parent is None
+        or "staticmethod" in markers
+        or not parameters
+        or parameters[0].kind in ("var_positional", "var_keyword")
+    ):
+        return parameters
+    logger.debug("Dropping receiver %s of %s", parameters[0].name, qualified_name)
+    return parameters[1:]
+
+
+def _compiler_signature_parts(
+    prefix: str, function_name: str, function_type: Any
+) -> SignatureParts:
+    """Return signature parts spelled from the compiler's analysed function type."""
+    suffix = ""
+    exception_value = function_type.exception_value
+    if function_type.exception_check == "+":
+        suffix += " except +"
+    elif exception_value is not None:
+        exception_marker = "?" if function_type.exception_check else ""
+        suffix += f" except{exception_marker} {exception_value}"
+    elif function_type.exception_check:
+        suffix += " except *"
+    if function_type.nogil:
+        suffix += " nogil"
+    return SignatureParts(
+        head=f"{prefix} {function_type.return_type} {function_name}",
+        untyped_head=f"{prefix} {function_name}",
+        tail=suffix,
+        varargs=bool(function_type.has_varargs),
+    )
+
+
+def _written_header(
+    headers: FunctionHeaders,
+    name: str,
+    line: int,
+    parameters: tuple[Parameter, ...],
+    qualified_name: str,
+) -> FunctionHeader | None:
+    """Return the header of a function when it agrees with the compiler's parameters.
+
+    The written parameters must match the compiler's by count, star kind, and name
+    (an unnamed compiler parameter matches any); otherwise the function keeps its
+    compiler spelling.
+    """
+    header = headers.for_function(name, line)
+    reason = None
+    if header is None:
+        reason = "no header"
+    elif len(header.parameters) != len(parameters):
+        reason = (
+            f"{len(header.parameters)} written vs {len(parameters)} compiler parameters"
+        )
+    else:
+        reason = _parameter_mismatch(header.parameters, parameters)
+    if reason is not None:
+        logger.debug(
+            "Signature of %s falls back to compiler spelling: %s", qualified_name, reason
+        )
+        return None
+    return header
+
+
+_STARS = {"var_positional": "*", "var_keyword": "**"}
+# The defaults a .pxd writes for a value only its implementation knows.
+_UNKNOWN_DEFAULTS = frozenset({"*", "?"})
+
+
+def _parameter_mismatch(
+    written: tuple[WrittenParameter, ...], parameters: tuple[Parameter, ...]
+) -> str | None:
+    for index, (item, parameter) in enumerate(zip(written, parameters)):
+        if item.star != _STARS.get(parameter.kind, ""):
+            return f"parameter {index} has star {item.star!r}"
+        if parameter.name and item.name != parameter.name:
+            return f"parameter {index} is written {item.name!r}, not {parameter.name!r}"
+    return None
+
+
+def _written_c_parameters(
+    parameters: tuple[Parameter, ...], header: FunctionHeader
+) -> tuple[Parameter, ...]:
+    """Spell C function parameters as written.
+
+    A .pxd's ``=*`` or ``=?`` is an unknown default, shown as ``...`` until the .pyx
+    default fills it in.
+    """
+    result: list[Parameter] = []
+    for parameter, item in zip(parameters, header.parameters):
+        default = "..." if item.default in _UNKNOWN_DEFAULTS else item.default
+        if item.declarator is not None:
+            type_spelling, spelling = item.type_text, item.declarator
+        elif not parameter.name:
+            # An unnamed parameter written as one word is its type (``Point``).
+            type_spelling, spelling = item.name, None
+        else:
+            type_spelling, spelling = None, None
+        result.append(
+            replace(
+                parameter,
+                name=parameter.name or "",
+                type_spelling=type_spelling,
+                default=default,
+                spelling=spelling,
+            )
+        )
+    return tuple(result)
+
+
+def _written_python_parameters(
+    parameters: tuple[Parameter, ...], header: FunctionHeader
+) -> tuple[Parameter, ...]:
+    """Spell ``def`` parameters as written: annotation, C type, and default."""
+    result: list[Parameter] = []
+    for parameter, item in zip(parameters, header.parameters):
+        if item.annotation is not None:
+            written = replace(
+                parameter, type_spelling=item.annotation, annotated=True, spelling=None
+            )
+        elif item.declarator is not None:
+            written = replace(
+                parameter,
+                type_spelling=item.type_text,
+                annotated=False,
+                spelling=item.declarator,
+            )
+        else:
+            written = replace(parameter, type_spelling=None, annotated=True, spelling=None)
+        result.append(replace(written, default=item.default))
+    return tuple(result)
 
 
 def _python_parameters(
@@ -1907,21 +2088,13 @@ def _declared_argument_type(argument: Any) -> str | None:
     return None
 
 
-def _python_function_signature(
-    node: Any,
-    parameters: tuple[Parameter, ...],
-    return_type: str | None,
-    *,
-    typed: bool,
-) -> str:
-    """Spell a ``def`` signature; the untyped form has no return annotation."""
+def _python_signature_parts(node: Any) -> SignatureParts:
+    """Return the parts of a ``def`` signature; the untyped form has no return."""
     entry = getattr(node, "entry", None)
     function_name = str(getattr(node, "name", None) or getattr(entry, "name", ""))
     prefix = "async def" if _is_async_def(node) else "def"
-    signature = f"{prefix} {function_name}({format_parameters(parameters, typed=typed)})"
-    if typed and return_type:
-        signature += f" -> {return_type}"
-    return signature
+    head = f"{prefix} {function_name}"
+    return SignatureParts(head=head, untyped_head=head, python=True)
 
 
 def _is_async_def(node: Any) -> bool:
@@ -2172,6 +2345,44 @@ def _deduplicate_declarations(
     return ordered
 
 
+def _with_implementation_defaults(
+    api: Declaration, implementation: Declaration
+) -> Declaration:
+    """Fill the .pxd's unknown (``=*``) or missing defaults from the .pyx header.
+
+    Types and names stay as the .pxd writes them.
+    """
+    if (
+        api.parameters is None
+        or implementation.parameters is None
+        or api.signature_parts is None
+        or api.signature_parts.python
+        or len(api.parameters) != len(implementation.parameters)
+    ):
+        return api
+    filled = 0
+    parameters: list[Parameter] = []
+    for parameter, written in zip(api.parameters, implementation.parameters):
+        if parameter.default in (None, "...") and written.default is not None:
+            parameter = replace(parameter, default=written.default)
+            filled += 1
+        parameters.append(parameter)
+    if not filled:
+        return api
+    logger.debug(
+        "Filled %d default(s) of %s from its implementation", filled, api.qualified_name
+    )
+    merged = tuple(parameters)
+    return replace(
+        api,
+        parameters=merged,
+        signature=format_signature(api.signature_parts, merged, None, typed=True),
+        untyped_signature=format_signature(
+            api.signature_parts, merged, None, typed=False
+        ),
+    )
+
+
 def _merge_implementation_declarations(
     api_declarations: tuple[Declaration, ...],
     implementation_declarations: tuple[Declaration, ...],
@@ -2200,6 +2411,7 @@ def _merge_implementation_declarations(
         ]
         if len(matches) == 1:
             implementation = matches[0]
+            declaration = _with_implementation_defaults(declaration, implementation)
             if declaration.docstring and not implementation.docstring:
                 # The docstring (or ``#:`` comment) is in the .pxd: keep its location.
                 logger.debug(

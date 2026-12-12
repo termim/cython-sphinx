@@ -92,10 +92,8 @@ def constructor_parameters(
     if member is None:
         return None
     if member.parameters is not None:
-        parameters = member.parameters
-        if parameters and parameters[0].kind not in _STAR_KINDS:
-            parameters = parameters[1:]
-        result = format_parameters(parameters, typed=typed)
+        # The parser has already dropped the constructor's ``self``/``cls``.
+        result = format_parameters(member.parameters, typed=typed)
     else:
         text = _parameter_text(member.signature or "")
         if text is None:
@@ -111,7 +109,6 @@ def constructor_parameters(
     return result
 
 
-_STAR_KINDS = frozenset({"var_positional", "var_keyword"})
 
 
 def class_docstring(

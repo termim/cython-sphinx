@@ -351,7 +351,7 @@ def test_async_def_renders_with_the_async_keyword(make_sphinx_project) -> None:
     page = _html(project)
     assert cython_signatures(page) == [
         "async def aio.fetch(int a) -> int",
-        "async def aio.Client.close(self)",
+        "async def aio.Client.close()",
     ]
     assert cython_reference_types(page) == {"function"}
     assert _inventory(project)["aio.Client.close"] == "cython:function"

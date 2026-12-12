@@ -945,7 +945,7 @@ def test_myst_page_renders_cython_autoclass(make_sphinx_project) -> None:
     result = build_sphinx(project)
     assert_sphinx_success(result)
     html = _html(project)
-    assert cython_signatures(html) == ["class sample.Outer", "def sample.Outer.run(self)"]
+    assert cython_signatures(html) == ["class sample.Outer", "def sample.Outer.run()"]
     assert cython_reference_types(html) == {"function"}
 
 

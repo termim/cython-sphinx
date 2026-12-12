@@ -61,7 +61,7 @@ def test_fused_function_keeps_generic_signature_and_docstring(parse_module) -> N
     thrice = declarations["f.thrice"]
     assert (thrice.signature, thrice.docstring) == ("def thrice(num x)", "Thrice.")
     scale = declarations["f.E.scale"]
-    assert scale.signature.startswith("cpdef num scale(E self, num x)")
+    assert scale.signature.startswith("cpdef num scale(num x)")
     assert scale.docstring == "Scale."
 
 

@@ -452,7 +452,7 @@ def test_docstring_signatures_replace_the_declared_signature(make_sphinx_project
     )
     assert_sphinx_success(off)
     off_tree = _tree(off_project)
-    assert off_tree["zoo.Base.described"].signatures == ["def zoo.Base.described(self, x)"]
+    assert off_tree["zoo.Base.described"].signatures == ["def zoo.Base.described(x)"]
     assert "described(self, x: int) -> int" in off_tree["zoo.Base.described"].body
     assert off_tree["zoo.Base.described"].anchor == described.anchor
     assert off_tree["zoo.Base.overloaded"].anchor == overloaded.anchor

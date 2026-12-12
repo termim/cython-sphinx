@@ -113,11 +113,13 @@ def test_autocython_shows_method_kinds(make_sphinx_project) -> None:
     signatures = cython_signatures(page_html)
     for expected in (
         "static def kinds.P.s(x)",
-        "classmethod def kinds.P.c(cls, y)",
-        "abstractmethod def kinds.P.a(self)",
-        "final def kinds.P.f(self)",
-        "abstractmethod classmethod def kinds.P.ca(cls)",
-        "async def kinds.P.co(self)",
+        # Methods leave out ``self`` and ``cls``; static methods keep their parameters.
+        "classmethod def kinds.P.c(y)",
+        "abstractmethod def kinds.P.a()",
+        "final def kinds.P.f()",
+        "abstractmethod classmethod def kinds.P.ca()",
+        "async def kinds.P.co()",
+        "cpdef int kinds.G.m()",
         "abstract property kinds.P.x",
         "static def kinds.E.es(int v)",
     ):
@@ -142,7 +144,7 @@ def test_single_object_directives_show_markers(make_sphinx_project) -> None:
     _, page_html, _ = _build(make_sphinx_project, page)
 
     signatures = cython_signatures(page_html)
-    assert "abstractmethod classmethod def kinds.P.ca(cls)" in signatures
+    assert "abstractmethod classmethod def kinds.P.ca()" in signatures
     assert "abstract property kinds.P.x" in signatures
     assert len(_starting_with(signatures, "final cdef class kinds.G")) == 1, signatures
     assert len(_starting_with(signatures, "cpdef int kinds.G.m(")) == 1, signatures

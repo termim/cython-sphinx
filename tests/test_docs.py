@@ -166,11 +166,11 @@ EXPECTED_PLUGINS_OBJECTS = {
 EXPECTED_PLUGINS_SIGNATURES = (
     "@plugins.register",
     "class plugins.Plugin",
-    "abstractmethod def plugins.Plugin.run(self, data)",
-    "classmethod def plugins.Plugin.create(cls)",
+    "abstractmethod def plugins.Plugin.run(data)",
+    "classmethod def plugins.Plugin.create()",
     "static def plugins.Plugin.describe()",
     "final class plugins.Upper",
-    "def plugins.Upper.run(self, data)",
+    "def plugins.Upper.run(data)",
     "cdef class plugins.Counter",
     "final cdef long plugins.Counter.add(",
 )
@@ -191,17 +191,16 @@ EXPECTED_MEASURE_SIGNATURES = (
     "def measure.ratio(part: float, whole: float) -> float",
 )
 
-# Signature prefixes: Cython spells the rest (the implicit ``except *`` and the typed
-# ``self`` of ``cpdef`` methods), and that spelling may change between Cython releases.
+# Signature prefixes of the shapes example.
 EXPECTED_SHAPES_SIGNATURES = (
     "cpdef double shapes.scale(double value, double factor)",
     "cdef class shapes.Circle(double radius=1.0)",
     "cpdef double shapes.Circle.area(",
     "class shapes.Canvas()",
-    "def shapes.Canvas.add(self, shape)",
+    "def shapes.Canvas.add(shape)",
     # Constructor parameters inherited from geometry.Point.__init__.
     "cdef class shapes.Marker(double x=0.0, double y=0.0)",
-    "def shapes.Marker.describe(self)",
+    "def shapes.Marker.describe()",
     "cpdef double shapes.Marker.norm(",
 )
 
@@ -394,15 +393,12 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     assert not any("__pyx" in s or "[" in s for s in measure_signatures), measure_signatures
     links = cython_signature_links(example_html)
     expected_links = {
-        "cpdef double geometry.distance(Point a, Point b) except *": ["geometry.Point"] * 2,
-        "cpdef double geometry.Point.norm(Point self) except *": ["geometry.Point"],
-        "cpdef double api.Point.norm(Point self) except *": ["geometry.Point"],
+        # Signatures are spelled as written: no implied ``except *``, no typed ``self``.
+        "cpdef double geometry.distance(Point a, Point b)": ["geometry.Point"] * 2,
         "def api.describe(Point point) -> str": ["geometry.Point"],
-        "cpdef double shapes.Marker.norm(Point self) except *": ["geometry.Point"],
-        "cpdef double shapes.Circle.area(Circle self) except *": ["shapes.Circle"],
         "SampleCount records.Series.count": ["records.SampleCount"],
         # The return type and the three parameters.
-        "cpdef number measure.clamp(number value, number low, number high) except *": [
+        "cpdef number measure.clamp(number value, number low, number high)": [
             "measure.number"
         ]
         * 4,

@@ -124,7 +124,7 @@ def test_overloaded_method_is_one_declaration(parse_module) -> None:
 
     assert len(gets) == 1, gets
     assert len(gets[0].overloads) == 2
-    assert gets[0].overloads[0].signature == "def get(self, key: int) -> int"
+    assert gets[0].overloads[0].signature == "def get(key: int) -> int"
 
 
 def test_type_comment_annotates_a_def(parse_module) -> None:
@@ -137,7 +137,7 @@ def test_type_comment_annotates_a_def(parse_module) -> None:
 def test_type_comment_skips_self(parse_module) -> None:
     read = _by_name(parse_module)["ov.Meter.read"][0]
 
-    assert read.signature == "def read(self, unit: str) -> float"
+    assert read.signature == "def read(unit: str) -> float"
 
 
 def test_annotations_win_over_a_type_comment(parse_module) -> None:

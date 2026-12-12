@@ -230,8 +230,8 @@ def test_import_alias_links_to_the_original_name(make_sphinx_project) -> None:
     links = _autocython_links(
         make_sphinx_project, files, [("geometry", ""), ("other", ""), ("api", "")]
     )
-    # Cython spells the type by its declared name, not the alias.
-    assert links["def api.describe(Point point)"] == [("Point", "geometry.Point")]
+    # The type is shown as written, by its alias, and links to the original name.
+    assert links["def api.describe(P point)"] == [("P", "geometry.Point")]
 
 
 def test_undocumented_cimport_stays_plain_without_a_suffix_guess(make_sphinx_project) -> None:
@@ -250,15 +250,19 @@ def test_undocumented_cimport_stays_plain_without_a_suffix_guess(make_sphinx_pro
     }
     links = _autocython_links(make_sphinx_project, files, [("other", ""), ("api", "")])
     assert links["def api.f(Point p, x)"] == [("Point", "api.Point")]
-    assert links["cdef FILE * api.open_log(const char * path) except *"] == []
+    assert links["cdef FILE * api.open_log(const char * path)"] == []
 
 
 def test_inherited_member_resolves_types_in_its_defining_class_scope(
     make_sphinx_project,
 ) -> None:
     files = {
-        "geometry.pxd": "cdef class Point:\n    cpdef double norm(self)\n",
-        "geometry.pyx": "cdef class Point:\n    cpdef double norm(self):\n        return 0.0\n",
+        "geometry.pxd": "cdef class Point:\n    cpdef double norm(self, Point other)\n",
+        "geometry.pyx": (
+            "cdef class Point:\n"
+            "    cpdef double norm(self, Point other):\n"
+            "        return 0.0\n"
+        ),
         "api.pxd": "from geometry cimport Point\n",
         "api.pyx": "from geometry cimport Point\n",
         "shapes.pxd": "from geometry cimport Point\n\ncdef class Marker(Point):\n    pass\n",
@@ -273,7 +277,7 @@ def test_inherited_member_resolves_types_in_its_defining_class_scope(
             ("shapes", "   :inherited-members:\n"),
         ],
     )
-    assert links["cpdef double shapes.Marker.norm(Point self) except *"] == [
+    assert links["cpdef double shapes.Marker.norm(Point other)"] == [
         ("Point", "geometry.Point")
     ]
 

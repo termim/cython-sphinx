@@ -13,7 +13,6 @@ from cython_sphinx_plugin.services.inheritance import is_class
 logger = logging.getLogger(__name__)
 
 _PREFIXES = {"var_positional": "*", "var_keyword": "**"}
-_RECEIVERS = frozenset({"self", "cls"})
 
 
 @dataclass(frozen=True)
@@ -53,16 +52,10 @@ def declaration_type_hints(
 
 
 def _function_hints(declaration: Declaration, *, keep_return: bool) -> TypeHints | None:
-    """Return the hints of one function; the receiver of a method is not a hint."""
+    """Return the hints of one function; the parser has already dropped the receiver."""
     if declaration.parameters is None:
         return None
     parameters: tuple[Parameter, ...] = declaration.parameters
-    if (
-        declaration.member_parent is not None
-        and parameters
-        and parameters[0].name in _RECEIVERS
-    ):
-        parameters = parameters[1:]
     hinted = tuple(
         HintedParameter(
             parameter.name, _PREFIXES.get(parameter.kind, ""), parameter.type_spelling
