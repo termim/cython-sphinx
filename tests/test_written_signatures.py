@@ -294,3 +294,23 @@ def test_pxd_question_mark_default_is_unknown(document_module) -> None:
     # Cython reads ``=?`` in a .pxd as ``=*``: the .pyx default, else ``...``.
     assert declarations["mod.K.run"].signature == "cpdef run(query, params=None)"
     assert declarations["mod.k"].signature == "cdef int k(int x, int y=...)"
+
+
+def test_annotated_c_parameters_keep_their_annotation(document_module) -> None:
+    declarations = _declarations(
+        document_module,
+        {
+            "mod.pyx": (
+                "cdef int f(x: list, int n=3) except -1:\n"
+                "    return 0\n"
+                "cpdef g(x: int = 2, y=None):\n"
+                "    pass\n"
+            ),
+        },
+    )
+
+    f = declarations["mod.f"]
+    assert f.signature == "cdef int f(x: list, int n=3) except -1"
+    assert f.untyped_signature == "cdef f(x, n=3) except -1"
+    assert (f.parameters[0].type_spelling, f.parameters[0].annotated) == ("list", True)
+    assert declarations["mod.g"].signature == "cpdef g(x: int=2, y=None)"

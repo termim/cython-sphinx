@@ -1970,6 +1970,18 @@ def _written_c_parameters(
     result: list[Parameter] = []
     for parameter, item in zip(parameters, header.parameters):
         default = "..." if item.default in _UNKNOWN_DEFAULTS else item.default
+        if item.annotation is not None:
+            # ``x: list`` in a cdef or cpdef header: the annotation is the type.
+            result.append(
+                replace(
+                    parameter,
+                    type_spelling=item.annotation,
+                    annotated=True,
+                    default=default,
+                    spelling=None,
+                )
+            )
+            continue
         if item.declarator is not None:
             type_spelling, spelling = item.type_text, item.declarator
         elif not parameter.name:

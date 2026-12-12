@@ -26,6 +26,8 @@ def _c_parameter(parameter: Parameter, *, typed: bool) -> str:
     type_spelling = parameter.type_spelling
     if not typed or type_spelling is None:
         return name or (type_spelling or "")
+    if parameter.annotated:
+        return f"{name}: {type_spelling}"
     if parameter.spelling:
         return parameter.spelling
     return f"{type_spelling} {name}" if name else type_spelling
