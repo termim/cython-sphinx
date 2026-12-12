@@ -13,12 +13,24 @@ permissions:
 
 jobs:
   tests:
-    name: Tests (Python ${{ matrix.python-version }})
+    name: Tests (${{ matrix.name }}, Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.15"]
+        include:
+          - name: minimum
+            python-version: "3.11"
+            pins: "Cython==3.1.0 Sphinx==9.0.4"
+          - name: cython-3.2
+            python-version: "3.12"
+            pins: "Cython~=3.2.0 Sphinx~=9.1.0"
+          - name: latest-python-3.11
+            python-version: "3.11"
+            pins: ""
+          - name: latest
+            python-version: "3.15"
+            pins: ""
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -29,7 +41,12 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev]" ${{ matrix.pins }}
+      - name: Show Cython and Sphinx versions
+        run: >-
+          python -P -c "import sys, Cython, sphinx;
+          print('Python', sys.version.split()[0], 'Cython', Cython.__version__,
+          'Sphinx', sphinx.__version__)"
       - name: Run tests
         run: python -P -m pytest -v
 
