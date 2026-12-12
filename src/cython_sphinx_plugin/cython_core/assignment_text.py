@@ -192,6 +192,11 @@ def _is_unpacking(target: tuple[tokenize.TokenInfo, ...]) -> bool:
     return False
 
 
+def spell_tokens(tokens: tuple[tokenize.TokenInfo, ...], lines: list[str]) -> str:
+    """Return the source text of a non-empty token run, folded into one line."""
+    return _spell(tokens, lines)
+
+
 def _spell(tokens: tuple[tokenize.TokenInfo, ...], lines: list[str]) -> str:
     """Return the source text of ``tokens`` with line breaks folded into one line."""
     parts = [tokens[0].string]
