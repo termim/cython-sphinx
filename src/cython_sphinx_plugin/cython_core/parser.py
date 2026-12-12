@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from Cython.Compiler import Main, Nodes, Options, Pipeline
+from Cython.Compiler.FusedNode import FusedCFuncDefNode
 from Cython.Compiler.Nodes import (
     CascadedAssignmentNode,
     CClassDefNode,
@@ -449,6 +450,9 @@ def _declarations_from_scope(
 
         if getattr(entry.type, "is_cfunction", False):
             for alternative in entry.all_alternatives():
+                if "[" in str(alternative.name):
+                    logger.debug("Skipping fused specialization %s", alternative.name)
+                    continue
                 entry_path, line = _entry_location(alternative)
                 if entry_path != source_path or line is None:
                     continue
@@ -513,6 +517,10 @@ def _c_declarations_from_scope(
         declarations.extend(_tagged_type_declarations(entry, source_path, module_name))
 
     for entry in getattr(scope, "type_entries", ()):
+        if getattr(entry.type, "is_fused", False):
+            if not _skipped_c_entry(entry, source_path):
+                declarations.append(_fused_type_declaration(entry, source_path, module_name))
+            continue
         if not getattr(entry.type, "is_typedef", False):
             continue
         if _skipped_c_entry(entry, source_path):
@@ -709,6 +717,23 @@ def _typedef_declaration(
     )
 
 
+def _fused_type_declaration(
+    entry: Any, source_path: Path, module_name: str
+) -> Declaration:
+    """Build the declaration of a ``ctypedef fused`` type and its member types."""
+    members = ", ".join(str(member) for member in getattr(entry.type, "types", ()))
+    logger.debug("Fused type %s of %s", entry.name, members)
+    return _c_declaration(
+        entry,
+        source_path,
+        qualified_name=f"{module_name}.{entry.name}",
+        kind="ctypedef",
+        signature=f"ctypedef fused {entry.name}",
+        type_spelling=None,
+        value=members,
+    )
+
+
 def _c_declaration(
     entry: Any,
     source_path: Path,
@@ -873,6 +898,28 @@ def _declarations_from_tree(
             markers=markers,
         )
 
+    def c_function(node: Any, member_parent: str | None) -> None:
+        """Append the declaration of a ``cdef`` or ``cpdef`` function node."""
+        entry = getattr(node, "entry", None)
+        if entry is not None:
+            collector.exclude(member_parent, str(entry.name).split("[", 1)[0])
+        position_path, line = _node_location(node)
+        if entry is None or position_path != source_path or line is None:
+            return
+        declarations.append(
+            _function_declaration(
+                qualified_name=str(entry.qualified_name),
+                function_name=str(entry.name),
+                function_type=node.type,
+                docstring=_text(getattr(node, "doc", None)),
+                visibility=str(node.visibility),
+                source_path=source_path,
+                line=line,
+                member_parent=member_parent,
+                markers=_c_method_markers(entry),
+            )
+        )
+
     def visit(node: Any, member_parent: str | None = None) -> None:
         current_parent = member_parent
         if isinstance(node, PyClassDefNode):
@@ -945,6 +992,23 @@ def _declarations_from_tree(
             if declaration is not None:
                 declarations.append(declaration)
             return
+        elif isinstance(node, FusedCFuncDefNode) and getattr(node, "node", None) is not None:
+            # One declaration from the generic definition; its children are the
+            # specializations (``twice[int]``) and the ``__pyx_fused_cpdef`` dispatcher.
+            generic = node.node
+            logger.debug(
+                "Documenting fused function %s once (%d specialization(s))",
+                getattr(generic, "name", None),
+                len(getattr(node, "nodes", None) or ()),
+            )
+            if isinstance(generic, CFuncDefNode):
+                c_function(generic, member_parent)
+            elif isinstance(generic, DefNode):
+                collector.exclude(member_parent, str(generic.name))
+                declaration = python_def(generic, member_parent)
+                if declaration is not None:
+                    declarations.append(declaration)
+            return
         elif isinstance(node, DefNode):
             collector.exclude(member_parent, str(node.name))
             if member_parent in python_classes and node.name == "__init__":
@@ -961,24 +1025,7 @@ def _declarations_from_tree(
             for _, target in node.items:
                 collector.exclude(member_parent, str(getattr(target, "name", target)))
         elif isinstance(node, CFuncDefNode):
-            entry = getattr(node, "entry", None)
-            if entry is not None:
-                collector.exclude(member_parent, str(entry.name).split("[", 1)[0])
-            position_path, line = _node_location(node)
-            if entry is not None and position_path == source_path and line is not None:
-                declarations.append(
-                    _function_declaration(
-                        qualified_name=str(entry.qualified_name),
-                        function_name=str(entry.name),
-                        function_type=node.type,
-                        docstring=_text(getattr(node, "doc", None)),
-                        visibility=str(node.visibility),
-                        source_path=source_path,
-                        line=line,
-                        member_parent=member_parent,
-                        markers=_c_method_markers(entry),
-                    )
-                )
+            c_function(node, member_parent)
 
         for child in _child_nodes(node):
             visit(child, current_parent)

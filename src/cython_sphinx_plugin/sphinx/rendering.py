@@ -273,6 +273,10 @@ class DeclarationRenderer:
             logger.debug("Annotation of %s: %r", name, annotation)
             untyped_signature = _untyped(declaration, own_signature)
             return _without_value(untyped_signature, declaration), annotation
+        if declaration.kind == "ctypedef" and declaration.value:
+            # A fused type: its member types follow the name.
+            logger.debug("Fused member types of %s: %s", name, declaration.value)
+            return own_signature, f"({declaration.value})"
         if hide:
             if declaration.value is not None:
                 logger.debug(

@@ -87,7 +87,8 @@ class Declaration:
 
     ``parameters`` and ``return_type`` exist for functions; ``untyped_signature`` is
     ``signature`` without types (functions, variables, fields, properties); ``value``
-    is the value text of an enumerator, or of a Python variable or class attribute.
+    is the value text of an enumerator, or of a Python variable or class attribute, or
+    the member types of a fused type.
     ``markers`` names a method's kind and finality, or a class's finality, in
     ``DECLARATION_MARKERS`` order.
     """

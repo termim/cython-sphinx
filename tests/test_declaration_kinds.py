@@ -211,13 +211,18 @@ def test_ctypedef_alias(document_module) -> None:
     assert alias.signature.endswith(" Pt2")
 
 
-def test_fused_type_is_not_a_declaration(document_module) -> None:
+def test_fused_type_is_a_ctypedef_declaration(document_module) -> None:
     result = _document(
         document_module,
         {"mod.pxd": "ctypedef fused number:\n    int\n    double\n"},
     )
 
-    assert "mod.number" not in _by_name(result)
+    number = _by_name(result)["mod.number"]
+    assert (number.kind, number.signature, number.value) == (
+        "ctypedef",
+        "ctypedef fused number",
+        "int, double",
+    )
 
 
 def test_c_tuple_helpers_are_not_declarations(document_module) -> None:
