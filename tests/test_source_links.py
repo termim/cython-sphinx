@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pickle
+import shutil
 import re
 import subprocess
 import sys
@@ -211,3 +212,55 @@ def test_bad_setting_warns(make_sphinx_project) -> None:
 
     assert BAD_SETTING in result.stdout + result.stderr
     assert "viewcode-link" not in _html(project)
+
+
+def test_no_index_object_has_no_link(make_sphinx_project) -> None:
+    # Sphinx registers no target for :no-index:, so there is nothing to link back to.
+    page = (
+        "Test\n====\n\n"
+        ".. cython:autofunction:: geo.norm\n   :no-index:\n\n"
+        ".. cython:autoclass:: geo.Box\n"
+    )
+    project = _project(
+        make_sphinx_project, pages={"index.rst": page}, conf_extra="cython_viewcode = True\n"
+    )
+    html = _built(project)
+
+    assert "_cython_modules/geo.pyx.html#geo.norm" not in html
+    assert 'href="_cython_modules/geo.pyx.html#geo.Box"' in html
+    with (project / "_build" / "doctrees-html-1" / "environment.pickle").open("rb") as f:
+        sources = pickle.load(f).domaindata["cython"]["sources"]
+    assert ("geo.norm", "index") not in sources
+
+
+def test_supported_builders() -> None:
+    from types import SimpleNamespace
+
+    from cython_sphinx_plugin.sphinx.source_links import is_supported_builder
+
+    def builder(name: str, output_format: str = "html") -> SimpleNamespace:
+        return SimpleNamespace(name=name, format=output_format)
+
+    assert is_supported_builder(builder("html"), enable_epub=False)
+    assert is_supported_builder(builder("dirhtml"), enable_epub=False)
+    assert not is_supported_builder(builder("singlehtml"), enable_epub=True)
+    assert not is_supported_builder(builder("latex", "latex"), enable_epub=True)
+    assert not is_supported_builder(builder("epub"), enable_epub=False)
+    assert is_supported_builder(builder("epub"), enable_epub=True)
+
+
+def test_epub_follows_viewcode_enable_epub(make_sphinx_project) -> None:
+    conf = 'cython_viewcode = True\nversion = "1"\ncopyright = "2026"\n'
+    for enable_epub, expected in ((False, False), (True, True)):
+        project = _project(
+            make_sphinx_project,
+            extensions=["sphinx.ext.viewcode"],
+            conf_extra=conf + f"viewcode_enable_epub = {enable_epub}\n",
+        )
+        result = _build_with(project, "epub")
+        assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
+        output = project / "_build" / "epub"
+        text = (output / "index.xhtml").read_text(encoding="utf-8")
+        assert ("viewcode-link" in text) is expected, enable_epub
+        assert (output / "_cython_modules" / "geo.pyx.xhtml").is_file() is expected
+        shutil.rmtree(project / "_build")
