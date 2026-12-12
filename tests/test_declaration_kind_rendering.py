@@ -392,3 +392,45 @@ def test_qualified_name_extraction_per_object_type(
     from cython_sphinx_plugin.sphinx.domains import _qualified_name
 
     assert _qualified_name(signature, objtype) == expected
+
+
+# --- Declarations defined only in the .pyx of a paired module -----------------
+
+EXTRA_FILES = {
+    "extra.pxd": "cdef struct Pair:\n    int a\n",
+    "extra.pyx": (
+        '"""Extra."""\n'
+        "\n"
+        "cdef class Extra:\n"
+        '    """Only in the pyx."""\n'
+        "\n"
+        "    cpdef double area(self):\n"
+        '        """Area."""\n'
+        "        return 0.0\n"
+    ),
+}
+
+
+def test_pyx_only_cdef_class_renders_and_resolves(make_sphinx_project) -> None:
+    page = (
+        "Extra\n=====\n\n"
+        ".. autocython:: extra\n   :members:\n\n"
+        "See :cython:type:`extra.Extra` and :cython:func:`extra.Extra.area`.\n"
+    )
+    project, result = _build(make_sphinx_project, files=EXTRA_FILES, page=page)
+    assert_sphinx_success(result)
+
+    signatures = cython_signatures(_html(project))
+    assert any("extra.Extra" in text and "area" not in text for text in signatures)
+    assert any("extra.Extra.area" in text for text in signatures)
+    assert "Unresolved Cython" not in _output(result)
+    assert {"type", "function"} <= cython_reference_types(_html(project))
+
+
+def test_pyx_only_cdef_class_renders_as_a_single_object(make_sphinx_project) -> None:
+    page = "Extra\n=====\n\n.. cython:autoclass:: extra.Extra\n   :members:\n"
+    project, result = _build(make_sphinx_project, files=EXTRA_FILES, page=page)
+    assert_sphinx_success(result)
+
+    signatures = cython_signatures(_html(project))
+    assert any("extra.Extra.area" in text for text in signatures)

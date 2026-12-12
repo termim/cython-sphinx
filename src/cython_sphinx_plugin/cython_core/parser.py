@@ -2202,25 +2202,49 @@ def _merge_implementation_declarations(
                     )
                 )
 
-    # A .pxd cannot declare Python-level `def` functions or classes, so those exist
-    # only in the .pyx and are kept after the .pxd API in source order.
+    # A .pxd is the module's C API. Declarations that exist only in the .pyx are kept,
+    # after the .pxd API and in .pyx source order, when Python code can see them.
     api_names = {declaration.qualified_name for declaration in api_declarations}
-    kept_names = set(api_names)
-    for declaration in implementation_declarations:
-        if declaration.qualified_name in api_names:
-            continue
+    candidates = [
+        declaration
+        for declaration in implementation_declarations
+        if declaration.qualified_name not in api_names
+    ]
+    # Decide parents independently of order: the parser lists the inherited entries
+    # of a `cdef class Sub(Base)` before `Sub` itself, and nested Python classes
+    # have members whose parent is itself a member.
+    by_name = {declaration.qualified_name: declaration for declaration in candidates}
+    decided: dict[str, bool] = dict.fromkeys(api_names, True)
+
+    def is_kept(name: str) -> bool:
+        if name not in decided:
+            declaration = by_name.get(name)
+            decided[name] = (
+                declaration is not None
+                and _kept_from_implementation(declaration)
+                and (
+                    declaration.member_parent is None
+                    or is_kept(declaration.member_parent)
+                )
+            )
+        return decided[name]
+
+    for declaration in candidates:
         if not _kept_from_implementation(declaration):
+            logger.debug(
+                "Dropped .pyx-only declaration %s (%s): not visible to Python",
+                declaration.qualified_name,
+                declaration.kind,
+            )
             continue
         parent = declaration.member_parent
-        if parent is not None and parent not in kept_names:
-            # Parents precede their members, so a dropped parent is already known.
+        if parent is not None and not is_kept(parent):
             logger.debug(
                 "Dropped .pyx-only member %s: its parent %s is not documented",
                 declaration.qualified_name,
                 parent,
             )
             continue
-        kept_names.add(declaration.qualified_name)
         merged.append(declaration)
         logger.debug(
             "Kept .pyx-only declaration %s (%s) from %s:%d",
@@ -2232,17 +2256,35 @@ def _merge_implementation_declarations(
     return merged, diagnostics
 
 
+_CPDEF_PREFIX = "cpdef "
+_PYTHON_VISIBLE_FIELDS = frozenset({"public", "readonly"})
+
+
 def _kept_from_implementation(declaration: Declaration) -> bool:
     """Return whether a .pyx-only declaration is kept when a .pxd exists.
 
-    A .pxd cannot declare Python data, `def` functions and classes, so those are kept;
-    .pyx-only C-level declarations are private to the implementation.
+    The .pxd is the module's C API, so a .pyx-only declaration is kept only when
+    Python code can see it: Python data, `def` functions and classes, `cdef class`
+    types, `cpdef` functions and enums, and `public` or `readonly` fields. Plain
+    `cdef` functions, methods and fields, and C types, are private to the
+    implementation. An enumerator is kept with its enum; the enumerators of an
+    anonymous enum are dropped, because the record does not say whether it was
+    `cdef` or `cpdef`.
     """
-    if declaration.kind in {"python_class", "exception", "property"}:
+    kind = declaration.kind
+    signature = declaration.signature or ""
+    if kind in {"python_class", "exception", "property", "extension_type"}:
         return True
-    return declaration.kind in {"function", "variable", "field"} and (
-        declaration.signature_key == ("python",)
-    )
+    if kind in {"function", "variable", "field"} and declaration.signature_key == (
+        "python",
+    ):
+        return True
+    if kind in {"function", "enum"}:
+        return signature.startswith(_CPDEF_PREFIX)
+    if kind == "field":
+        # Only fields: a `cdef public` function is C-exported, not Python-visible.
+        return declaration.visibility in _PYTHON_VISIBLE_FIELDS
+    return kind == "enumerator" and declaration.member_parent is not None
 
 
 def _parse_diagnostics(

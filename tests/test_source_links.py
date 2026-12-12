@@ -30,7 +30,7 @@ cdef class Box:
         """Area."""
         return 0.0
 '''
-# A .pxd that exists must declare the cdef class too, so Box stays documented.
+# Box is declared in the .pxd too, so this fixture covers a .pxd-declared class.
 GEO_PXD = (
     "#: A pair.\n"
     "cdef struct Pair:\n"
@@ -143,6 +143,26 @@ def test_every_generated_object_gets_one_link(make_sphinx_project) -> None:
             ("geo.pyx", "geo.Box"),
             ("geo.pyx", "geo.Box.area"),
         ]
+    )
+
+
+def test_pyx_only_class_links_to_the_pyx_page(make_sphinx_project) -> None:
+    pyx = GEO_PYX + (
+        "\n"
+        "cdef class Extra:\n"
+        '    """Only in the pyx."""\n'
+    )
+    project = _project(
+        make_sphinx_project,
+        files={"geo.pyx": pyx, "geo.pxd": GEO_PXD},
+        conf_extra="cython_viewcode = True\n",
+    )
+    html = _built(project)
+
+    assert re.search(
+        r'<a class="reference internal" href="_cython_modules/geo\.pyx\.html#geo\.Extra">'
+        r'<span class="viewcode-link">',
+        html,
     )
 
 

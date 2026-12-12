@@ -761,7 +761,7 @@ def test_decorated_def_is_located_at_its_def_line(document_module) -> None:
     assert declarations["mod.C.x"].line == 15
 
 
-def test_members_of_a_dropped_pyx_only_class_are_dropped(document_module) -> None:
+def test_pyx_only_cdef_class_is_documented_when_a_pxd_exists(document_module) -> None:
     result = _document(
         document_module,
         {
@@ -787,7 +787,149 @@ def test_members_of_a_dropped_pyx_only_class_are_dropped(document_module) -> Non
 
     names = set(_by_name(result))
     assert "mod.Kept.kept" in names
-    assert not {"mod.Hidden", "mod.Hidden.prop", "mod.Hidden.meth"} & names
+    assert {"mod.Hidden", "mod.Hidden.prop", "mod.Hidden.meth"} <= names
+
+
+PYX_ONLY_PXD = "cdef struct Pair:\n    int a\n"
+PYX_ONLY_BOX = (
+    "cdef class Box:\n"
+    '    """Box."""\n'
+    "    cdef public int size\n"
+    "    cdef readonly int ro\n"
+    "    cdef int hidden\n"
+    "    x = 1\n"
+    "\n"
+    "    def __init__(self):\n"
+    "        pass\n"
+    "\n"
+    "    cpdef double area(self):\n"
+    '        """Area."""\n'
+    "        return 0.0\n"
+    "\n"
+    "    cdef double c_area(self):\n"
+    "        return 0.0\n"
+    "\n"
+    "    @property\n"
+    "    def label(self):\n"
+    '        """Label."""\n'
+    "        return ''\n"
+)
+
+
+def test_pyx_only_cdef_class_keeps_python_visible_members(document_module) -> None:
+    result = _document(
+        document_module, {"mod.pxd": PYX_ONLY_PXD, "mod.pyx": PYX_ONLY_BOX}
+    )
+
+    declarations = _by_name(result)
+    kept = {
+        "mod.Box",
+        "mod.Box.size",
+        "mod.Box.ro",
+        "mod.Box.x",
+        "mod.Box.__init__",
+        "mod.Box.area",
+        "mod.Box.label",
+    }
+    assert kept <= set(declarations)
+    assert not {"mod.Box.hidden", "mod.Box.c_area"} & set(declarations)
+    assert declarations["mod.Box"].source_path.suffix == ".pyx"
+
+
+def test_pyx_only_subclass_members_are_kept_regardless_of_order(parse_module) -> None:
+    result = parse_module(
+        {
+            "sample.pxd": "cdef class Base:\n    pass\n",
+            "sample.pyx": (
+                "cdef class Base:\n"
+                "    def own(self):\n"
+                '        """Own."""\n'
+                "\n"
+                "cdef class Child(Base):\n"
+                "    def extra(self):\n"
+                '        """Extra."""\n'
+                "\n"
+                + PYX_ONLY_BOX
+                + "\n"
+                "cdef class Sub(Box):\n"
+                '    """Sub."""\n'
+            ),
+        }
+    )
+
+    names = {item.qualified_name for item in result.declarations}
+    # The parser lists Sub's inherited entries before Sub itself.
+    assert {"sample.Sub", "sample.Sub.area"} <= names
+    assert "sample.Sub.c_area" not in names
+    assert {"sample.Base.own", "sample.Child", "sample.Child.extra"} <= names
+
+
+def test_pyx_only_cpdef_function_and_enum_are_documented(document_module) -> None:
+    result = _document(
+        document_module,
+        {
+            "mod.pxd": PYX_ONLY_PXD,
+            "mod.pyx": (
+                "cpdef int cp(int x):\n"
+                '    """Cp."""\n'
+                "    return x\n"
+                "\n"
+                "cdef int c_only(int x):\n"
+                "    return x\n"
+                "\n"
+                "cdef public int exported():\n"
+                "    return 1\n"
+                "\n"
+                "cpdef enum Color:\n"
+                "    RED\n"
+                "\n"
+                "cdef enum Local:\n"
+                "    NEAR\n"
+                "\n"
+                "cdef enum:\n"
+                "    ANON_C = 1\n"
+                "\n"
+                "cpdef enum:\n"
+                "    ANON_CP = 2\n"
+            ),
+        },
+    )
+
+    names = set(_by_name(result))
+    assert {"mod.cp", "mod.Color", "mod.Color.RED"} <= names
+    dropped = {
+        "mod.c_only",
+        "mod.exported",
+        "mod.Local",
+        "mod.Local.NEAR",
+        "mod.ANON_C",
+        "mod.ANON_CP",
+    }
+    assert not dropped & names
+
+
+def test_pyx_only_declarations_follow_the_pxd_api_in_source_order(parse_module) -> None:
+    result = parse_module(
+        {
+            "sample.pxd": "cpdef int first(int x)\n",
+            "sample.pyx": (
+                "def early():\n"
+                '    """Early."""\n'
+                "\n"
+                "cpdef int first(int x):\n"
+                "    return x\n"
+                "\n"
+                "cpdef int late(int x):\n"
+                "    return x\n"
+                "\n"
+                "cdef class Later:\n"
+                '    """Later."""\n'
+            ),
+        }
+    )
+
+    names = [item.qualified_name for item in result.declarations]
+    assert names == ["sample.first", "sample.early", "sample.late", "sample.Later"]
 
 
 def test_pxd_doc_comment_keeps_its_location_after_the_pyx_merge(tmp_path: Path) -> None:
