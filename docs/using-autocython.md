@@ -674,7 +674,7 @@ Python annotations and are never replaced; parameter names and defaults keep the
 Info fields (`:param:`, `:type:`, `:returns:`, `:rtype:`, `:raises:`) are grouped into
 "Parameters", "Returns", "Return type", and "Raises" lists, as in the Python domain. Types
 in these fields are plain text; types in the signature itself are links (see
-[Types in Signatures](#types-in-signatures)).
+[Links in Signatures](#links-in-signatures)).
 
 ## Cross-References
 
@@ -726,7 +726,7 @@ generated object also gets a `[source]` link to its highlighted source. Objects 
 `:no-index:` get none, because they register no target, and neither do hand-written
 `cython:*` directives, which have no source file.
 
-### Types in Signatures
+### Links in Signatures
 
 In every `cython:*` signature, generated or hand-written, a type name becomes a link when
 the type is documented in the project:
@@ -752,11 +752,25 @@ A short name is looked up in this order:
 4. the current module (`cython:module` or `cython:currentmodule`);
 5. otherwise, a unique documented type with that last name.
 
+A data or field value that is one name links to the documented object it names, of any
+object type, found in the same order. `SQLBINARY = SYBBINARY` links `SYBBINARY` to the
+documented constant, and `DEFAULT_MODE = Mode.FAST` links `Mode.FAST` to the enum member.
+An object never links to itself. The signature text does not change. These values are
+not linked:
+
+- numbers, strings, calls, operators and other expressions (`1 << 3`, `make()`,
+  `Mode.FAST | Mode.SAFE`);
+- `None`, `True`, `False`, `NULL`, Python builtin names (`int`, `len`) and `cython.*`
+  names.
+
+`:no-value:` and `:meta hide-value:` remove the value, and so its link. An extern C
+constant is a target only when it is documented: its module needs `:extern-members:`.
+
 A name that matches several types and is not imported stays plain text. These also stay
 plain text:
 
 - C and Python builtin types (`int`, `double`, `char`, `object`, `str`, `list`);
-- default values and parameter names;
+- function default values and parameter names;
 - quoted annotations;
 - Cython's pure-Python types (`cython.int`, `cython.double`);
 - C++ `ns::name` types;
@@ -773,6 +787,11 @@ qualified name (`libc.stdio.FILE`), so it can be silenced by module:
 nitpicky = True
 nitpick_ignore_regex = [("cython:type", r"libc\..*")]
 ```
+
+A value that names nothing documented is also plain text without a warning. With
+`nitpicky = True`, Sphinx reports `cython:obj reference target not found: <name>`. Silence
+it with `nitpick_ignore = [("cython:obj", "SYBBINARY")]`, or hide the values with
+`:no-value:` in `cython_default_options`.
 
 ## Single-Object Directives
 

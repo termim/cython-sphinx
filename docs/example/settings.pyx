@@ -18,6 +18,10 @@ class Mode(enum.Enum):
     SAFE = 2  #: Wait for every acknowledgement.
 
 
+#: The mode used when a connection does not choose one.
+DEFAULT_MODE = Mode.FAST
+
+
 class Options:
     """Options of one connection."""
 

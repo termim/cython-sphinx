@@ -53,8 +53,8 @@ extension documents that declaration without importing `demo`.
 - Summarizes declarations in `cython:autosummary` tables and generates a stub page for
   each, as `sphinx.ext.autosummary` does, without importing anything.
 - Supports shortened declaration display names while retaining fully qualified
-  cross-reference targets, which the `any` role also finds; types in signatures link to
-  their documentation.
+  cross-reference targets, which the `any` role also finds; types in signatures, and data
+  values that name a documented object, link to their documentation.
 - Selects and orders members with autodoc's options and defaults (`:members:`,
   `:undoc-members:`, `:private-members:`, `autodoc_default_options`, ...).
 - Nests members inside their class and follows autodoc for classes: `:show-inheritance:`,

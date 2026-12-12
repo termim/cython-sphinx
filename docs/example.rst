@@ -271,7 +271,8 @@ class with a class attribute and an instance attribute.
    :language: cython
 
 As in autodoc, a variable or attribute is documented by a ``#:`` comment or by a
-docstring right after the assignment. Values are shown as written in the source.
+docstring right after the assignment. Values are shown as written in the source. A value
+that names a documented object links to it: ``DEFAULT_MODE`` links to ``Mode.FAST``.
 ``_CACHE`` is private, and ``scratch`` has no comment, so neither is rendered:
 
 .. code-block:: rst

@@ -157,6 +157,7 @@ EXPECTED_SETTINGS_OBJECTS = {
     "settings.Mode": "cython:class",
     "settings.Mode.FAST": "cython:field",
     "settings.Mode.SAFE": "cython:field",
+    "settings.DEFAULT_MODE": "cython:data",
     "settings.Options": "cython:class",
     "settings.Options.retries": "cython:field",
     "settings.Options.name": "cython:field",
@@ -167,6 +168,7 @@ EXPECTED_SETTINGS_SIGNATURES = (
     'settings.LEVELS = ("debug", "info", "error")',
     "settings.Mode.FAST = 1",
     "settings.Mode.SAFE = 2",
+    "settings.DEFAULT_MODE = Mode.FAST",
     "settings.Options.retries = 3",
     "settings.Options.name: str",
 )
@@ -424,6 +426,8 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         "cpdef double geometry.distance(Point a, Point b)": ["geometry.Point"] * 2,
         "def api.describe(Point point) -> str": ["geometry.Point"],
         "SampleCount records.Series.count": ["records.SampleCount"],
+        # A data value that names a documented object links to it.
+        "settings.DEFAULT_MODE = Mode.FAST": ["settings.Mode.FAST"],
         # The return type and the three parameters.
         "cpdef number measure.clamp(number value, number low, number high)": [
             "measure.number"
