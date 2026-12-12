@@ -145,6 +145,34 @@ targets, such as :cython:type:`api.Point`, and do not collide with the originals
    :member-order: bysource
    :synopsis: The example API, re-exported.
 
+Public Module Names
+-------------------
+
+Packages often implement their API in a private module and import it into the public
+one. ``_palette`` is such a module; ``conf.py`` maps it to its public name:
+
+.. code-block:: python
+
+   cython_module_aliases = {"_palette": "palette"}
+
+.. literalinclude:: example/_palette.pyx
+   :language: cython
+
+``autocython`` still takes the module with the sources, but documents its objects under
+``palette``: the module :cython:mod:`palette`, the type :cython:type:`palette.Color`, and
+the function :cython:func:`palette.mix`. The private names still resolve to the same
+objects: :cython:func:`_palette.mix` links to ``palette.mix``.
+
+.. code-block:: rst
+
+   .. autocython:: _palette
+      :members:
+      :undoc-members:
+
+.. autocython:: _palette
+   :members:
+   :undoc-members:
+
 Single-Object Directives
 ------------------------
 

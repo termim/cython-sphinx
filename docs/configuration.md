@@ -49,6 +49,29 @@ appear only in the `.pyx` are private. See
 one file exists, that file is used. Imported modules are dependencies, not additional
 modules to document.
 
+### Public Module Names
+
+A package that implements its API in a private module, and imports it into the public
+one, can document the objects under the public name. `cython_module_aliases` maps source
+module names to the module names they are documented under:
+
+```python
+cython_module_aliases = {"pymssql._pymssql": "pymssql"}
+```
+
+Directives still name the source module, the one with the `.pyx` or `.pxd` files:
+`.. autocython:: pymssql._pymssql` documents `pymssql.connect` and the module target
+`pymssql`. The longest matching key wins, and keys match whole dotted names, so
+submodules follow their module (`pkg._impl.sub` becomes `pkg.sub`). The mapping is applied
+once: a public name is not looked up again. Several source modules may map to one public
+module; their objects are documented side by side, and a name that two of them declare
+warns as a duplicate target. Entries that map a module to itself are ignored.
+
+The default is `{}`. A change rebuilds the whole environment. A value that is not a
+dictionary of dotted module names warns once at `conf.py` and is ignored as a whole. See
+[Using autocython](using-autocython.md#public-module-names) for references and
+autosummary pages.
+
 ## Cython Includes
 
 Set `cython_include_dirs` to directories containing `.pxd` files imported by

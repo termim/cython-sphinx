@@ -128,6 +128,27 @@ EXPECTED_API_SIGNATURES = (
     "def api.describe(Point point) -> str",
     "cdef int api.calls",
 )
+# The private ``_palette`` module, documented as ``palette`` (cython_module_aliases);
+# its source names stay in the inventory as aliases.
+EXPECTED_PALETTE_OBJECTS = {
+    name.replace("palette", prefix, 1): role
+    for prefix in ("palette", "_palette")
+    for name, role in {
+        "palette": "cython:module",
+        "palette.Color": "cython:type",
+        "palette.Color.red": "cython:field",
+        "palette.Color.green": "cython:field",
+        "palette.Color.blue": "cython:field",
+        "palette.mix": "cython:function",
+    }.items()
+}
+EXPECTED_PALETTE_SIGNATURES = (
+    "cdef class palette.Color(int red=0, int green=0, int blue=0)",
+    "int palette.Color.blue",
+    "int palette.Color.green",
+    "int palette.Color.red",
+    "cpdef Color palette.mix(Color a, Color b)",
+)
 # Python data of the settings example; ``Options.__init__`` is a special member.
 EXPECTED_SETTINGS_OBJECTS = {
     "settings": "cython:module",
@@ -334,6 +355,10 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         if name == "measure" or name.startswith("measure.")
     }
     assert measure_objects == EXPECTED_MEASURE_OBJECTS, measure_objects
+    palette_objects = {
+        name: role for name, role in cython_objects.items() if "palette" in name
+    }
+    assert palette_objects == EXPECTED_PALETTE_OBJECTS, palette_objects
     for stub in ("catalog", "catalog.Item", "catalog.lookup", "catalog.CatalogError"):
         assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
         assert (output / "generated" / f"{stub}.html").is_file(), stub
@@ -361,6 +386,8 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
     for signature, prefix in zip(records_signatures, EXPECTED_RECORDS_SIGNATURES):
         assert signature.startswith(prefix), (prefix, records_signatures)
     assert records_signatures[-1] == EXPECTED_RECORDS_SIGNATURES[-1], records_signatures
+    palette_signatures = [sig for sig in signatures if "palette" in sig]
+    assert palette_signatures == list(EXPECTED_PALETTE_SIGNATURES), palette_signatures
     api_signatures = [sig for sig in signatures if "api." in sig]
     position = 0
     for prefix in EXPECTED_API_SIGNATURES:

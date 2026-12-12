@@ -339,6 +339,57 @@ The index page is `cython-modindex`, like Python's `py-modindex`. Link to it wit
 reStructuredText, or add `cython-modindex` to a toctree. It is not written when no module
 is registered.
 
+## Public Module Names
+
+With `cython_module_aliases` (see [Configuration](configuration.md#public-module-names)),
+a module is documented under its public name:
+
+```python
+cython_module_aliases = {"pymssql._pymssql": "pymssql"}
+```
+
+```rst
+.. autocython:: pymssql._pymssql
+   :members:
+```
+
+The directive takes the source module, which has the sources. Its objects are documented
+as `pymssql.connect` and `pymssql.Connection`, and the module target is `pymssql`. A
+public name there (`.. autocython:: pymssql`) is not found and warns, with a hint that
+names the source modules. The Bases line, type links in signatures, event handlers and
+`[source]` links all use the public names; the `[source]` page keeps the path of the
+source file (`_cython_modules/pymssql/_pymssql.pyx`).
+
+The source names are kept as aliases, like the Python domain's `:canonical:`. References
+to either name resolve to the same object: `` :cython:func:`pymssql._pymssql.connect` ``
+and `` :cython:func:`pymssql.connect` `` link to one target, and a short name such as
+`` :cython:func:`connect` `` is not ambiguous between them. The aliases are written to
+`objects.inv`, so intersphinx users of the old names still resolve them, but not to the
+search index or the Cython Module Index, which lists only the public module.
+
+The single-object directives accept both names: `cython:autofunction:: pymssql.connect`
+and `cython:autofunction:: pymssql._pymssql.connect` render the same `pymssql.connect`.
+When several source modules map to one public module, the one that declares the object
+is used.
+
+`cython:autosummary` finds names by either path too, and lists them under the public
+name: a row written `pymssql._pymssql.connect` shows `pymssql.connect` and links to it.
+Generated stub pages are named after the public name (`generated/pymssql.connect.rst`).
+A module stub page for the public module documents the source module: its template gets
+the `source_module` variable for `cython:automodule`. When two source modules of one
+table share a public module, the stub page is written for the first only, with a
+warning.
+
+Every `cython:*` directive written by hand accepts the same alias as its `canonical`
+option:
+
+```rst
+.. cython:function:: def pymssql.connect(server='.')
+   :canonical: pymssql._pymssql.connect
+```
+
+A documented object with the alias's name replaces the alias without a warning.
+
 ## Classes and Inheritance
 
 The members of a class are rendered inside the class, after the class docstring and the
@@ -882,7 +933,9 @@ of their own. The class page lists methods and attributes. Copy a template into 
 template with `:template:`. Templates get Sphinx's variables (`fullname`, `module`,
 `objname`, `name`, `objtype`, `members`, `functions`, `classes`, `exceptions`,
 `attributes`, `methods`, `inherited_members`, `modules`, and their `all_*` forms) plus
-`types` and `all_types`, and the `escape` and `underline` filters.
+`types` and `all_types`, `source_module` (the module whose sources are read; it differs
+from `module` only with [public module names](#public-module-names)), and the `escape`
+and `underline` filters.
 
 `cython-skip-member` and `autodoc-skip-member` handlers remove members from these lists;
 `what` is the member's own type, as in Sphinx's autosummary.
