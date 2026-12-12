@@ -211,6 +211,19 @@ class DeclarationRenderer:
             if parameters is not None:
                 signatures = [f"{own_signature}({parameters})"]
                 signature_source = "constructor"
+        if declaration.overloads and self._rendering.typehints != "none":
+            signatures = [
+                _qualified_signature(
+                    replace(
+                        declaration,
+                        signature=(
+                            overload.untyped_signature if untyped else overload.signature
+                        ),
+                    )
+                )
+                for overload in declaration.overloads
+            ]
+            signature_source = "overloads"
         object_type = self._target_object_type(declaration)
         what = event_what(declaration, object_type=object_type)
         logger.debug(

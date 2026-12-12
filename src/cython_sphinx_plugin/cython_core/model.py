@@ -68,6 +68,16 @@ class Parameter:
 
 
 @dataclass(frozen=True)
+class Overload:
+    """One ``typing.overload`` signature of a function, typed and untyped."""
+
+    signature: str
+    untyped_signature: str
+    parameters: tuple[Parameter, ...]
+    return_type: str | None
+
+
+@dataclass(frozen=True)
 class ClassBase:
     """One base class as written, and its Cython class when one is known.
 
@@ -112,6 +122,8 @@ class Declaration:
     untyped_signature: str | None = field(default=None, repr=False)
     value: str | None = field(default=None, repr=False)
     markers: tuple[DeclarationMarker, ...] = field(default=(), repr=False)
+    # The signatures of a function's ``typing.overload`` stubs, in source order.
+    overloads: tuple[Overload, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

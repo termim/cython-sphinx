@@ -46,11 +46,17 @@ from cython_sphinx_plugin.cython_core.model import (
     DiagnosticSeverity,
     ImportedName,
     ModuleParseResult,
+    Overload,
     Parameter,
     ParseDiagnostic,
     ParseStageMetadata,
 )
 from cython_sphinx_plugin.cython_core.python_data import PythonDataCollector
+from cython_sphinx_plugin.cython_core.type_comments import (
+    TypeComment,
+    TypeComments,
+    read_type_comments,
+)
 from cython_sphinx_plugin.cython_core.signatures import format_parameters
 from cython_sphinx_plugin.services.source_resolver import ModuleSources
 
@@ -341,6 +347,7 @@ def _parse_file(
     )
     comments = read_doc_comments(source_path)
     texts = read_assignment_texts(source_path)
+    type_comments = read_type_comments(source_path)
     module_all, all_diagnostic = _module_all(module_node, source_path, module_name)
     imports = _imported_names(
         module_node,
@@ -351,7 +358,12 @@ def _parse_file(
         declarations.extend(_declarations_from_scope(module_node.scope, source_path))
         declarations.extend(
             _declarations_from_tree(
-                module_node, source_path, module_name, texts=texts, comments=comments
+                module_node,
+                source_path,
+                module_name,
+                texts=texts,
+                comments=comments,
+                type_comments=type_comments,
             )
         )
         declarations.extend(
@@ -806,8 +818,11 @@ def _declarations_from_tree(
     *,
     texts: AssignmentTexts,
     comments: DocComments,
+    type_comments: TypeComments = TypeComments(),
 ) -> list[Declaration]:
     declarations: list[Declaration] = []
+    # ``typing.overload`` stubs by qualified name, attached to the implementation.
+    overload_stubs: dict[str, list[Declaration]] = {}
     collector = PythonDataCollector(
         source_path,
         module_name,
@@ -846,11 +861,7 @@ def _declarations_from_tree(
         role = None
         if member_parent in python_classes:
             role = property_roles.get((line, node.pos[2], str(node.name)))
-        decorators = (
-            method_decorators.get((line, node.pos[2], str(node.name)), frozenset())
-            if member_parent is not None
-            else frozenset()
-        )
+        decorators = method_decorators.get((line, node.pos[2], str(node.name)), frozenset())
         if role is not None:
             return _python_property(
                 node,
@@ -874,10 +885,19 @@ def _declarations_from_tree(
             _is_async_def(node),
         )
         parameters, return_type = _python_parameters(node, str(node.name))
+        comment = type_comments.for_function(str(node.name), line)
+        if comment is not None:
+            parameters, return_type = _with_type_comment(
+                qualified_name,
+                parameters,
+                return_type,
+                comment,
+                is_method=member_parent is not None,
+            )
         logger.debug(
             "Parameters of %s: %s; return %s", qualified_name, parameters, return_type
         )
-        return Declaration(
+        declaration = Declaration(
             qualified_name=qualified_name,
             kind="function",
             signature=_python_function_signature(
@@ -897,6 +917,11 @@ def _declarations_from_tree(
             ),
             markers=markers,
         )
+        if decorators & _OVERLOAD_DECORATORS:
+            logger.debug("Overload of %s: %s", qualified_name, declaration.signature)
+            overload_stubs.setdefault(qualified_name, []).append(declaration)
+            return None
+        return declaration
 
     def c_function(node: Any, member_parent: str | None) -> None:
         """Append the declaration of a ``cdef`` or ``cpdef`` function node."""
@@ -1031,8 +1056,82 @@ def _declarations_from_tree(
             visit(child, current_parent)
 
     visit(module_node)
+    declarations = _with_overloads(declarations, overload_stubs)
     declarations.extend(collector.declarations())
     return declarations
+
+
+def _with_overloads(
+    declarations: list[Declaration], overload_stubs: dict[str, list[Declaration]]
+) -> list[Declaration]:
+    """Attach ``typing.overload`` stubs to their implementation, else keep the first."""
+    if not overload_stubs:
+        return declarations
+    result: list[Declaration] = []
+    attached: set[str] = set()
+    for declaration in declarations:
+        stubs = overload_stubs.get(declaration.qualified_name)
+        if stubs and declaration.kind == "function":
+            declaration = replace(declaration, overloads=_overload_records(stubs))
+            attached.add(declaration.qualified_name)
+            logger.debug(
+                "Attached %d overload(s) to %s", len(stubs), declaration.qualified_name
+            )
+        result.append(declaration)
+    for name, stubs in overload_stubs.items():
+        if name not in attached:
+            logger.debug("Overloads of %s have no implementation; keeping the first", name)
+            result.append(replace(stubs[0], overloads=_overload_records(stubs)))
+    return result
+
+
+def _overload_records(stubs: list[Declaration]) -> tuple[Overload, ...]:
+    return tuple(
+        Overload(
+            signature=stub.signature or "",
+            untyped_signature=stub.untyped_signature or "",
+            parameters=stub.parameters or (),
+            return_type=stub.return_type,
+        )
+        for stub in stubs
+    )
+
+
+def _with_type_comment(
+    qualified_name: str,
+    parameters: tuple[Parameter, ...],
+    return_type: str | None,
+    comment: TypeComment,
+    *,
+    is_method: bool,
+) -> tuple[tuple[Parameter, ...], str | None]:
+    """Apply a function type comment to a ``def`` that has no annotations.
+
+    A method's comment may leave out ``self`` or ``cls``; any other count mismatch
+    applies only the return type.
+    """
+    if return_type is not None or any(p.type_spelling for p in parameters):
+        logger.debug("Annotations of %s win over its type comment", qualified_name)
+        return parameters, return_type
+    types = comment.argument_types
+    targets = parameters
+    if types is not None and is_method and len(types) == len(parameters) - 1:
+        targets = parameters[1:]
+    if types is not None and len(types) == len(targets):
+        typed = {
+            parameter.name: replace(parameter, type_spelling=spelling, annotated=True)
+            for parameter, spelling in zip(targets, types)
+        }
+        parameters = tuple(typed.get(parameter.name, parameter) for parameter in parameters)
+    elif types is not None:
+        logger.debug(
+            "Type comment of %s has %d type(s) for %d parameter(s); using its return only",
+            qualified_name,
+            len(types),
+            len(parameters),
+        )
+    logger.debug("Type comment of %s: %s -> %s", qualified_name, types, comment.return_type)
+    return parameters, comment.return_type
 
 
 @dataclass(frozen=True)
@@ -1331,6 +1430,7 @@ def _property_role(node: Any, names: _ModuleNames) -> str | None:
 
 
 _ABSTRACT_DECORATORS = frozenset({"abc.abstractmethod"})
+_OVERLOAD_DECORATORS = frozenset({"typing.overload", "typing_extensions.overload"})
 _FINAL_DECORATORS = frozenset({"typing.final", "typing_extensions.final"})
 # Guards a malformed decorator chain; real chains are a few calls deep.
 _MAX_DECORATOR_DEPTH = 32
