@@ -214,6 +214,9 @@ This renders `DEFAULT_TIMEOUT: float = 30.0`, `LEVELS = ("debug", "info", "error
   without a value. A name bound by tuple unpacking (`a, b = 1, 2`) has no value.
 - Names bound by `import`, `def`, `class`, or `cdef` are not data, and `__all__` is never
   documented.
+- Assignments in the body of a `def`, `cdef`, or `cpdef` function or method are local
+  variables, not data. Only the `__init__` of a Python class is read, for its instance
+  attributes.
 - An annotation without a value (`x: int`) is not documented: Cython drops it before the
   extension can read it.
 - Undocumented, private, and special names follow the Member Selection rules, like
@@ -224,7 +227,10 @@ This renders `DEFAULT_TIMEOUT: float = 30.0`, `LEVELS = ("debug", "info", "error
 Structs, unions, enums, and ctypedefs are module members like functions and classes.
 Their fields and enum values always render with them: the visibility options do not
 filter them, but `:exclude-members:` and `cython-skip-member` handlers do. Each field and
-value shows its type or value (`double Sample.value`, `Unit.METRE = 1`).
+value shows its type or value (`double Sample.value`, `Unit.METRE = 1`). Types are spelled
+as in the source: `cdef tuple names` shows `tuple names`, and an untyped `cdef` attribute
+shows `object`; the same holds for module-level `cdef` variables and `cdef class`
+attributes.
 
 The values of an anonymous `cdef enum:` have no enclosing type, so they are module
 members (`cython:enumerator` targets named `module.VALUE`, which `cython:data` also links
