@@ -48,7 +48,7 @@ jobs:
           print('Python', sys.version.split()[0], 'Cython', Cython.__version__,
           'Sphinx', sphinx.__version__)"
       - name: Run tests
-        run: python -P -m pytest -v
+        run: python -P -m pytest -v -n auto --dist loadfile
 
   build:
     name: Build distributions

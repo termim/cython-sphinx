@@ -39,7 +39,7 @@ exercising the extension's parallel-read support.
 To collect coverage the way CI does (`pytest-cov` is a dev dependency):
 
 ```bash
-.venv/bin/python -P -m pytest --cov=cython_sphinx_plugin --cov-report=term-missing
+.venv/bin/python -P -m pytest -n auto --dist loadfile --cov=cython_sphinx_plugin --cov-report=term-missing
 ```
 
 Most of the `sphinx/` layer runs inside the Sphinx builds the tests start as
