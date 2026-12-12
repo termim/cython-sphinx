@@ -11,8 +11,13 @@ from cython_sphinx_plugin.cython_core.model import (
     ModuleParseResult,
     Overload,
     Parameter,
+    ParseCacheStats,
     ParseDiagnostic,
     ParseStageMetadata,
+)
+from cython_sphinx_plugin.cython_core.parse_cache import (
+    clear_parse_cache,
+    parse_cache_stats,
 )
 from cython_sphinx_plugin.cython_core.parser import parse_module_sources
 
@@ -27,7 +32,10 @@ __all__ = [
     "ModuleParseResult",
     "Overload",
     "Parameter",
+    "ParseCacheStats",
     "ParseDiagnostic",
     "ParseStageMetadata",
+    "clear_parse_cache",
+    "parse_cache_stats",
     "parse_module_sources",
 ]

@@ -12,6 +12,7 @@ from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import register_directives
 from cython_sphinx_plugin.sphinx.domains import register_domain
 from cython_sphinx_plugin.sphinx.events import register_events
+from cython_sphinx_plugin.sphinx.parse_cache import register_parse_cache
 from cython_sphinx_plugin.sphinx.source_links import register_source_links
 from cython_sphinx_plugin.sphinx.typehints import register_typehints
 
@@ -22,6 +23,7 @@ def setup(app: Sphinx) -> dict[str, object]:
     """Register the Cython documentation extension."""
     logger.debug("Registering the Cython Sphinx extension")
     register_config(app)
+    register_parse_cache(app)
     register_events(app)
     register_domain(app)
     register_source_links(app)

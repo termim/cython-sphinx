@@ -170,3 +170,14 @@ class ModuleParseResult:
     # The literal ``__all__`` of the module; None when absent or not readable.
     module_all: tuple[str, ...] | None = None
     imports: tuple[ImportedName, ...] = ()
+
+
+@dataclass(frozen=True)
+class ParseCacheStats:
+    """How often module parses ran and were reused since the cache was cleared."""
+
+    parses: int = 0
+    reuses: int = 0
+    # Cached results parsed again because one of their files changed.
+    stale: int = 0
+    entries: int = 0

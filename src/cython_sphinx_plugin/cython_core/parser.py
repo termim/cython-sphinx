@@ -52,6 +52,7 @@ from cython_sphinx_plugin.cython_core.model import (
     ParseDiagnostic,
     ParseStageMetadata,
 )
+from cython_sphinx_plugin.cython_core.parse_cache import cached_parse
 from cython_sphinx_plugin.cython_core.python_data import PythonDataCollector
 from cython_sphinx_plugin.cython_core.type_comments import (
     TypeComment,
@@ -81,7 +82,11 @@ def parse_module_sources(
     sources: ModuleSources,
     include_dirs: tuple[Path, ...] = (),
 ) -> ModuleParseResult:
-    """Parse module files without importing the module or generating C/C++."""
+    """Parse module files without importing the module or generating C/C++.
+
+    A result is reused until one of the files it read changes or
+    ``clear_parse_cache`` runs; Sphinx clears the cache at the start of each build.
+    """
     if sources.pxd_path is None and sources.pyx_path is None:
         raise ValueError(f"No source file is configured for {sources.module_name!r}.")
 
@@ -91,6 +96,29 @@ def parse_module_sources(
     source_paths = tuple(
         path for path in (sources.pxd_path, sources.pyx_path) if path is not None
     )
+    key = (
+        sources.module_name,
+        _resolved(sources.pxd_path),
+        _resolved(sources.pyx_path),
+        tuple(path.resolve() for path in compiler_include_dirs),
+    )
+    return cached_parse(
+        key,
+        source_paths,
+        lambda: _parse_module_sources(sources, compiler_include_dirs, source_paths),
+    )
+
+
+def _resolved(path: Path | None) -> Path | None:
+    return path.resolve() if path is not None else None
+
+
+def _parse_module_sources(
+    sources: ModuleSources,
+    compiler_include_dirs: tuple[Path, ...],
+    source_paths: tuple[Path, ...],
+) -> ModuleParseResult:
+    """Parse and merge the module's files; ``parse_module_sources`` caches this."""
     parsed_files: dict[Path, _ParsedFile] = {}
     raw_diagnostics: list[str] = []
     diagnostics: list[ParseDiagnostic] = []
