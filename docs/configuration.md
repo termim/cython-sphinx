@@ -40,12 +40,14 @@ If more than one configured root contains the module, resolution reports an
 ambiguity instead of choosing one silently.
 
 When both files exist, the `.pxd` defines the Cython API. Matching declarations in the
-`.pyx` provide implementation docstrings and source locations. Python `def` functions,
-Python classes, Python `def` methods, and Python data (module variables and class and
-instance attributes), which a `.pxd` cannot declare, are taken from the `.pyx` and
-documented after the `.pxd` declarations. If only one file exists, that
-file is used. Imported modules are
-dependencies, not additional modules to document.
+`.pyx` provide implementation docstrings and source locations. Declarations that appear
+only in the `.pyx` are documented after the `.pxd` declarations when Python code can see
+them: Python functions, classes, and data, which a `.pxd` cannot declare, and also
+`cdef class` types, `cpdef` functions, and `cpdef enum` types. C-only declarations that
+appear only in the `.pyx` are private. See
+[Using autocython](using-autocython.md#supported-declarations) for the full list. If only
+one file exists, that file is used. Imported modules are dependencies, not additional
+modules to document.
 
 ## Cython Includes
 

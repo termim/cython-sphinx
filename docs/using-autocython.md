@@ -26,8 +26,20 @@ written. It documents these declarations:
 
 Python functions, classes, and data (module variables and class and instance attributes)
 come from the `.pyx`, even when the module has a `.pxd`. When a module has a `.pxd`, it is
-the module's C API: C declarations that appear only in the `.pyx` (`cdef` variables,
-structs, enums, ctypedefs) are private to the module and are not documented.
+the module's C API. A declaration that appears only in the `.pyx` is documented when
+Python code can see it, as `import` would:
+
+- `def` functions, Python classes, exceptions, and Python data;
+- `cdef class` types, `cpdef` functions, and `cpdef enum` types with their values;
+- in such a class: `def` and `cpdef` methods, properties, class attributes, and
+  `cdef public` and `cdef readonly` fields.
+
+The other `.pyx`-only declarations are private to the module and are not documented:
+`cdef` functions (also `cdef public` ones, which are exported to C, not to Python),
+`cdef` methods, plain `cdef` fields, `cdef` variables, structs, unions, `cdef enum`
+types, and ctypedefs. The values of an anonymous `cpdef enum:` that appears only in
+the `.pyx` are not documented either, because they cannot be told apart from those of
+an anonymous `cdef enum:`; declare it in the `.pxd` to document them.
 
 `autocython` works like autodoc's `automodule`. Without options it renders only the
 module docstring; `:members:` adds the documented public members:
