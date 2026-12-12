@@ -21,6 +21,8 @@ suppress_warnings = ["myst.xref_missing"]
 example_root = Path(__file__).resolve().parent / "example"
 cython_source_roots = [str(example_root)]
 cython_include_dirs = [str(example_root)]
+# Add [source] links and highlighted pages for the example's Cython objects.
+cython_viewcode = True
 html_theme = "classic"
 html_theme_options = {"stickysidebar": True}
 # The classic theme's default sidebar has no site navigation, and the index toctree is

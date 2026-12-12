@@ -338,7 +338,14 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         assert (GENERATED_DIR / f"{stub}.rst").is_file(), stub
         assert (output / "generated" / f"{stub}.html").is_file(), stub
 
+    source_page = output / "_cython_modules" / "geometry.pyx.html"
+    assert source_page.is_file(), "The live example has no Cython source page."
+    page_html = source_page.read_text(encoding="utf-8")
+    assert '<div class="viewcode-block" id="geometry.centroid">' in page_html
+    assert (output / "_cython_modules" / "index.html").is_file()
+
     example_html = (output / "example.html").read_text(encoding="utf-8")
+    assert 'href="_cython_modules/geometry.pyx.html#geometry.centroid"' in example_html
     tables = re.findall(r'<table class="autosummary.*?</table>', example_html, re.S)
     assert len(tables) == 2, tables
     # The geometry table links to the targets that autocython registers above it.

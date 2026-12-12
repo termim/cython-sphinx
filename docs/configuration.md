@@ -226,6 +226,34 @@ Template directories in `templates_path` are relative to the configuration direc
 Generated pages stay in the source tree; add their directory to `.gitignore` when they
 should not be committed. See [Using autocython](using-autocython.md).
 
+## Source Links
+
+`cython_viewcode` adds a `[source]` link after each generated object and writes a
+highlighted page of each source file, as `sphinx.ext.viewcode` does for Python modules.
+Each page marks the object's whole block (decorators, header, and body) and links back to
+its documentation with `[docs]`.
+
+| Value            | Effect                                                         |
+| ---------------- | -------------------------------------------------------------- |
+| `None` (default) | Links are on exactly when `sphinx.ext.viewcode` is loaded      |
+| `True`           | Links are on, with or without `sphinx.ext.viewcode`            |
+| `False`          | Links are off, even when `sphinx.ext.viewcode` is loaded       |
+
+Any other value produces one warning at `conf.py`, and links are off.
+
+```python
+extensions = ["cython_sphinx_plugin"]
+cython_viewcode = True
+```
+
+- Pages are written by HTML builders only: not by `singlehtml`, and by epub builders only
+  when `viewcode_enable_epub = True`.
+- A file's page is `_cython_modules/<path under its source root>.html`, for example
+  `_cython_modules/package/geometry.pyx.html`; `_cython_modules/index.html` lists them.
+- `viewcode_line_numbers = True` adds line numbers to the pages.
+- Nothing is imported or compiled. The pages show the `.pyx` and `.pxd` files that the
+  directives already read from `cython_source_roots`.
+
 ## Events
 
 `cython_autodoc_events = False` stops the `autodoc-process-docstring`,

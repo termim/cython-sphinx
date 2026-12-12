@@ -75,14 +75,22 @@ def assert_sphinx_success(result: subprocess.CompletedProcess[str]) -> None:
 
 
 def cython_signatures(page_html: str) -> list[str]:
-    """Return the text of every rendered Cython signature, without the header link."""
+    """Return the text of every rendered Cython signature, without the header link.
+
+    A ``[source]`` link is dropped too; it is not part of the signature.
+    """
     signatures = re.findall(
         r'<dt class="sig sig-object cython"[^>]*>(.*?)</dt>', page_html, re.DOTALL
     )
     return [
-        html.unescape(re.sub(r"<[^>]+>", "", signature)).rstrip("¶ \n").strip()
+        html.unescape(re.sub(r"<[^>]+>", "", _SOURCE_LINK.sub("", signature)))
+        .rstrip("¶ \n")
+        .strip()
         for signature in signatures
     ]
+
+
+_SOURCE_LINK = re.compile(r'<a [^>]*><span class="viewcode-link">.*?</span></a>', re.DOTALL)
 
 
 def cython_reference_types(page_html: str) -> set[str]:
