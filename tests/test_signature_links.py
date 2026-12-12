@@ -182,3 +182,104 @@ def test_signature_links_work_in_a_parallel_build(make_sphinx_project) -> None:
     parallel = cython_signature_links(_html(project, "parallel"))
     _assert_geo_links(parallel)
     assert parallel == serial
+
+
+GEOMETRY_POINT = {
+    "geometry.pxd": "cdef class Point:\n    cdef public double x\n",
+    "geometry.pyx": "cdef class Point:\n    pass\n",
+}
+OTHER_POINT = {
+    "other.pxd": "cdef class Point:\n    pass\n",
+    "other.pyx": "cdef class Point:\n    pass\n",
+}
+
+
+def _autocython_links(
+    make_sphinx_project, cython_files: dict[str, str], modules: list[tuple[str, str]]
+) -> dict[str, list[tuple[str, str]]]:
+    """Build one page documenting ``modules`` (name, extra options) and return links."""
+    body = "".join(
+        f".. autocython:: {name}\n   :members:\n   :undoc-members:\n{options}\n"
+        for name, options in modules
+    )
+    project = make_sphinx_project(
+        cython_files=cython_files, pages={"index.rst": f"API\n===\n\n{body}"}
+    )
+    assert_sphinx_success(build_sphinx(project))
+    return cython_signature_links(_html(project))
+
+
+def test_cimported_type_links_to_its_defining_module(make_sphinx_project) -> None:
+    files = {
+        **GEOMETRY_POINT,
+        **OTHER_POINT,
+        "api.pyx": "from geometry cimport Point\n\ndef describe(Point point):\n    return 1\n",
+    }
+    links = _autocython_links(
+        make_sphinx_project, files, [("geometry", ""), ("other", ""), ("api", "")]
+    )
+    assert links["def api.describe(Point point)"] == [("Point", "geometry.Point")]
+
+
+def test_import_alias_links_to_the_original_name(make_sphinx_project) -> None:
+    files = {
+        **GEOMETRY_POINT,
+        **OTHER_POINT,
+        "api.pyx": "from geometry cimport Point as P\n\ndef describe(P point):\n    return 1\n",
+    }
+    links = _autocython_links(
+        make_sphinx_project, files, [("geometry", ""), ("other", ""), ("api", "")]
+    )
+    # Cython spells the type by its declared name, not the alias.
+    assert links["def api.describe(Point point)"] == [("Point", "geometry.Point")]
+
+
+def test_undocumented_cimport_stays_plain_without_a_suffix_guess(make_sphinx_project) -> None:
+    files = {
+        "api.pxd": (
+            "from libc.stdio cimport FILE\n\ncdef class Point:\n    pass\n\n"
+            "cdef FILE * open_log(const char * path)\n"
+        ),
+        "api.pyx": (
+            "cdef class Point:\n    pass\n\n"
+            "cdef FILE * open_log(const char * path):\n    return NULL\n\n"
+            "def f(Point p, x):\n    pass\n"
+        ),
+        "other.pxd": "cdef struct FILE:\n    int fd\n",
+        "other.pyx": "",
+    }
+    links = _autocython_links(make_sphinx_project, files, [("other", ""), ("api", "")])
+    assert links["def api.f(Point p, x)"] == [("Point", "api.Point")]
+    assert links["cdef FILE * api.open_log(const char * path) except *"] == []
+
+
+def test_inherited_member_resolves_types_in_its_defining_class_scope(
+    make_sphinx_project,
+) -> None:
+    files = {
+        "geometry.pxd": "cdef class Point:\n    cpdef double norm(self)\n",
+        "geometry.pyx": "cdef class Point:\n    cpdef double norm(self):\n        return 0.0\n",
+        "api.pxd": "from geometry cimport Point\n",
+        "api.pyx": "from geometry cimport Point\n",
+        "shapes.pxd": "from geometry cimport Point\n\ncdef class Marker(Point):\n    pass\n",
+        "shapes.pyx": "from geometry cimport Point\n\ncdef class Marker(Point):\n    pass\n",
+    }
+    links = _autocython_links(
+        make_sphinx_project,
+        files,
+        [
+            ("geometry", ""),
+            ("api", "   :imported-members:\n"),
+            ("shapes", "   :inherited-members:\n"),
+        ],
+    )
+    assert links["cpdef double shapes.Marker.norm(Point self) except *"] == [
+        ("Point", "geometry.Point")
+    ]
+
+
+def test_generated_signature_without_types_has_no_links(make_sphinx_project) -> None:
+    links = _autocython_links(
+        make_sphinx_project, {"plain.pyx": "def f(x):\n    pass\n"}, [("plain", "")]
+    )
+    assert links == {"def plain.f(x)": []}

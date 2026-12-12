@@ -1242,12 +1242,11 @@ def _signature_with_display_name(
     display_name: str,
     object_type: str,
 ) -> str:
-    if object_type in ("function", "decorator") or object_type in _CLASS_TYPES:
+    # A decorator's head drops its ``@``; offsets here index the raw signature.
+    if object_type == "decorator":
         header = signature.partition("(")[0]
-    elif object_type in NAME_SEPARATORS:
-        header = split_name_part(signature, object_type)[0]
     else:
-        header = signature
+        header = _name_head(signature, object_type)
 
     name_start = header.rfind(qualified_name)
     if name_start < 0:

@@ -455,6 +455,7 @@ class _ParserBackedDirective(SphinxDirective):
             type_aliases=get_type_aliases(app),
             source_links=source_links,
             source_roots=source_roots(app) if source_links else (),
+            type_imports=_type_imports(result),
             no_value="no-value" in effective,
             annotation=annotation,
             show_inheritance=member_options.show_inheritance,
@@ -610,6 +611,31 @@ class _ParserBackedDirective(SphinxDirective):
             self.arguments[0],
         )
 
+
+
+def _type_imports(result: CythonDocumentation) -> dict[str, str]:
+    """Map the names a module imports to the qualified names they stand for.
+
+    Cython spells a type by its declared name, so ``cimport Point as P`` also maps
+    ``Point``, unless the module binds that name itself.
+    """
+    mapping = {
+        imported.local_name: f"{imported.module_name}.{imported.imported_name}"
+        for imported in result.imports
+    }
+    own = {
+        entry.declaration.qualified_name.removeprefix(f"{result.module_name}.")
+        for entry in result.entries
+    }
+    for imported in result.imports:
+        name = imported.imported_name
+        if name not in mapping and name not in own:
+            mapping[name] = f"{imported.module_name}.{name}"
+            logger.debug(
+                "Imported %s is also known by its declared name %s", imported.local_name, name
+            )
+    logger.debug("Type imports of %s: %s", result.module_name, mapping)
+    return mapping
 
 
 def _event_options(

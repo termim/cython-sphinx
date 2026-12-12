@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -103,6 +104,8 @@ class Rendering:
     # as hidden options; ``source_roots`` gives the page path under its root.
     source_links: bool = False
     source_roots: tuple[Path, ...] = ()
+    # Imported names and the qualified names they stand for, for signature type links.
+    type_imports: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,8 @@ class _Prepared:
     type_hints: str | None = None
     # The ``:annotation:`` text shown after the name; None when there is none.
     annotation: str | None = None
+    # The scope of an inherited member's type names: the class that defines it.
+    type_scope: str | None = None
 
 
 class DeclarationRenderer:
@@ -274,6 +279,7 @@ class DeclarationRenderer:
             locations,
             self._type_hints(declaration),
             annotation,
+            type_scope=entry.inherited_from,
         )
 
     def _displayed_signature(
@@ -434,6 +440,7 @@ class DeclarationRenderer:
             declaration.line,
         )
         self._source_options(declaration, options)
+        self._type_options(declaration, prepared, options)
         for marker in declaration.markers:
             self._generated.append(f"{options}:{marker}:", source, declaration.line)
         if declaration.markers:
@@ -477,6 +484,39 @@ class DeclarationRenderer:
         logger.debug(
             "Source lines of %s: %d-%d on %s", declaration.qualified_name, start, end, page
         )
+
+    def _type_options(
+        self, declaration: Declaration, prepared: _Prepared, options: str
+    ) -> None:
+        """Append the scope or the imports that signature type links resolve with.
+
+        An inherited member gets its defining class as the scope and no imports: the
+        imports of the inheriting module do not apply to text written in the base module.
+        """
+        source = str(declaration.source_path)
+        if prepared.type_scope:
+            self._generated.append(
+                f"{options}:type-scope: {prepared.type_scope}", source, declaration.line
+            )
+            logger.debug(
+                "Signature types of %s resolve in scope %s",
+                declaration.qualified_name,
+                prepared.type_scope,
+            )
+            return
+        selected = {
+            local: target
+            for local, target in self._rendering.type_imports.items()
+            if any(
+                re.search(rf"(?<![\w.]){re.escape(local)}(?!\w)", signature)
+                for signature in prepared.signatures
+            )
+        }
+        if not selected:
+            return
+        value = json.dumps(selected, sort_keys=True, separators=(",", ":"))
+        self._generated.append(f"{options}:type-imports: {value}", source, declaration.line)
+        logger.debug("Signature type imports of %s: %s", declaration.qualified_name, value)
 
     def _body(self, entry: DocumentationEntry, prepared: _Prepared, indent: str) -> None:
         """Append the Bases line, the docstring, and, for the target, the content."""

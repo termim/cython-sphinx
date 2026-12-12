@@ -28,6 +28,7 @@ from support import (
     PROJECT_ROOT,
     SOURCE_ROOT,
     cython_reference_types,
+    cython_signature_links,
     cython_signatures,
     read_inventory,
 )
@@ -391,6 +392,23 @@ def test_project_docs_build_and_render_the_live_example(tmp_path: Path) -> None:
         matches = [s for s in measure_signatures if s.startswith(prefix)]
         assert len(matches) == 1, (prefix, measure_signatures)
     assert not any("__pyx" in s or "[" in s for s in measure_signatures), measure_signatures
+    links = cython_signature_links(example_html)
+    expected_links = {
+        "cpdef double geometry.distance(Point a, Point b) except *": ["geometry.Point"] * 2,
+        "cpdef double geometry.Point.norm(Point self) except *": ["geometry.Point"],
+        "cpdef double api.Point.norm(Point self) except *": ["geometry.Point"],
+        "def api.describe(Point point) -> str": ["geometry.Point"],
+        "cpdef double shapes.Marker.norm(Point self) except *": ["geometry.Point"],
+        "cpdef double shapes.Circle.area(Circle self) except *": ["shapes.Circle"],
+        "SampleCount records.Series.count": ["records.SampleCount"],
+        # The return type and the three parameters.
+        "cpdef number measure.clamp(number value, number low, number high) except *": [
+            "measure.number"
+        ]
+        * 4,
+    }
+    for signature, titles in expected_links.items():
+        assert [title for _, title in links[signature]] == titles, (signature, links)
     assert re.search(
         r'class="reference internal" href="[^"#]*#cython-function-[0-9a-f]+"'
         r"[^>]*>(?:<[^>]+>)*measure\.clamp",

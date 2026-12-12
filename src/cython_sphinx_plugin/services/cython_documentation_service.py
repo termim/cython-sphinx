@@ -12,6 +12,7 @@ from typing import Final, Literal
 from cython_sphinx_plugin.cython_core.model import (
     DECLARATION_KINDS,
     Declaration,
+    ImportedName,
     ModuleParseResult,
     ParseDiagnostic,
 )
@@ -166,6 +167,8 @@ class CythonDocumentation:
     docstring_sources: tuple[tuple[str, DocstringSource], ...] = ()
     # The module's literal ``__all__`` (whatever the options); None when absent.
     module_all: tuple[str, ...] | None = None
+    # Names the module binds with ``from m import X`` / ``from m cimport X``.
+    imports: tuple[ImportedName, ...] = ()
 
 
 def document_cython_module(
@@ -1222,6 +1225,7 @@ def _parsed_documentation(
         class_mro=selection.class_mro,
         docstring_sources=selection.docstring_sources,
         module_all=parsed.module_all,
+        imports=parsed.imports,
     )
 
 
