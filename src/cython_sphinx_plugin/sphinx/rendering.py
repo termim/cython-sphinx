@@ -36,7 +36,7 @@ from cython_sphinx_plugin.services.inheritance import (
 from cython_sphinx_plugin.services.type_aliases import apply_type_aliases
 from cython_sphinx_plugin.services.type_hints import declaration_type_hints
 from cython_sphinx_plugin.sphinx.domains import split_name_part
-from cython_sphinx_plugin.sphinx.source_links import source_page_name
+from cython_sphinx_plugin.sphinx.source_links import source_page_name, source_relative_name
 from cython_sphinx_plugin.sphinx.events import (
     CythonEventOptions,
     event_what,
@@ -124,9 +124,11 @@ class Rendering:
     target_object_type: str | None = None
     # ``cython_type_aliases``: names in Python annotations and the text shown for them.
     type_aliases: Mapping[str, str] = field(default_factory=dict)
-    # Source links: write each declaration's source file, block lines and source page
-    # as hidden options; ``source_roots`` gives the page path under its root.
+    # Source locations: write each declaration's source file, block lines and file name
+    # under its root as hidden options, for source links and linkcode. Source links also
+    # write its source page. ``source_roots`` gives the path under its root.
     source_links: bool = False
+    source_locations: bool = False
     source_roots: tuple[Path, ...] = ()
     # Imported names and the qualified names they stand for, for signature type links.
     type_imports: Mapping[str, str] = field(default_factory=dict)
@@ -527,20 +529,34 @@ class DeclarationRenderer:
         logger.debug("Canonical name of %s: %s", name, canonical)
 
     def _source_options(self, declaration: Declaration, options: str) -> None:
-        """Append the hidden options that give the object its ``[source]`` link."""
-        if not self._rendering.source_links or declaration.source_span is None:
+        """Append the hidden options that give the object its source location.
+
+        They give the ``[source]`` link (with ``source-page``) and the ``linkcode`` info.
+        """
+        rendering = self._rendering
+        if not (rendering.source_locations or rendering.source_links):
+            return
+        if declaration.source_span is None:
             return
         source = str(declaration.source_path)
-        page = source_page_name(declaration.source_path, self._rendering.source_roots)
         start, end = declaration.source_span
-        for name, value in (
-            ("source-file", source),
-            ("source-lines", f"{start}-{end}"),
-            ("source-page", page),
-        ):
-            self._generated.append(f"{options}:{name}: {value}", source, declaration.line)
+        options_and_values = [("source-file", source), ("source-lines", f"{start}-{end}")]
+        name = source_relative_name(declaration.source_path, rendering.source_roots)
+        if name is not None:
+            options_and_values.append(("source-name", name))
+        page = None
+        if rendering.source_links:
+            page = source_page_name(declaration.source_path, rendering.source_roots)
+            options_and_values.append(("source-page", page))
+        for option, value in options_and_values:
+            self._generated.append(f"{options}:{option}: {value}", source, declaration.line)
         logger.debug(
-            "Source lines of %s: %d-%d on %s", declaration.qualified_name, start, end, page
+            "Source lines of %s: %d-%d in %s (page %s)",
+            declaration.qualified_name,
+            start,
+            end,
+            name or source,
+            page,
         )
 
     def _type_options(

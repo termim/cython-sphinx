@@ -12,6 +12,7 @@ from cython_sphinx_plugin.sphinx.config import register_config
 from cython_sphinx_plugin.sphinx.directives import register_directives
 from cython_sphinx_plugin.sphinx.domains import register_domain
 from cython_sphinx_plugin.sphinx.events import register_events
+from cython_sphinx_plugin.sphinx.linkcode import register_linkcode
 from cython_sphinx_plugin.sphinx.parse_cache import register_parse_cache
 from cython_sphinx_plugin.sphinx.python_domain import register_python_domain_bridge
 from cython_sphinx_plugin.sphinx.source_links import register_source_links
@@ -29,6 +30,7 @@ def setup(app: Sphinx) -> dict[str, object]:
     register_domain(app)
     register_python_domain_bridge(app)
     register_source_links(app)
+    register_linkcode(app)
     register_typehints(app)
     register_directives(app)
     register_autosummary(app)

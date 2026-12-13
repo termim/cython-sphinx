@@ -150,10 +150,12 @@ class CythonObjectDescription(ObjectDescription[str]):
         "target-signature": directives.unchanged,
         # Internal: JSON type hints that the type hints transform turns into fields.
         "type-hints": directives.unchanged,
-        # Internal: the object's source file, block lines ("<start>-<end>") and source
-        # page, written only when source links are on.
+        # Internal: the object's source file, block lines ("<start>-<end>") and file
+        # name under its source root, written when source links are on or linkcode is
+        # loaded; its source page, written only when source links are on.
         "source-file": directives.unchanged,
         "source-lines": directives.unchanged,
+        "source-name": directives.unchanged,
         "source-page": directives.unchanged,
         # Internal: the qualified name whose prefixes are searched for short type names
         # in the signature; the object's parent by default.
@@ -290,7 +292,30 @@ class CythonObjectDescription(ObjectDescription[str]):
             )
         if "type-hints" in self.options:
             signode["cython-type-hints"] = self.options["type-hints"]
+        self._add_linkcode_attributes(qualified_name, signode)
         return qualified_name
+
+    def _add_linkcode_attributes(
+        self, qualified_name: str, signode: addnodes.desc_signature
+    ) -> None:
+        """Set the attributes ``sphinx.ext.linkcode`` passes to ``linkcode_resolve``.
+
+        ``module`` and ``fullname`` are set as ``py`` sets them; the source location only
+        when the generated directive gave it.
+        """
+        module = self.env.ref_context.get(CURRENT_MODULE_KEY, "")
+        prefix = f"{module}." if module else ""
+        signode["module"] = module
+        signode["fullname"] = qualified_name.removeprefix(prefix)
+        for key, option in (("source_file", "source-name"), ("source_path", "source-file")):
+            if value := self.options.get(option):
+                signode[key] = value
+        lines = _source_lines(self.options.get("source-lines"))
+        if lines is not None:
+            signode["lineno"], signode["end_lineno"] = lines
+        logger.debug(
+            "linkcode attributes of %s: module %r, lines %s", qualified_name, module, lines
+        )
 
     def _signature_name_node(
         self, display_signature: str, shown_name: str, qualified_name: str
@@ -487,14 +512,9 @@ class CythonObjectDescription(ObjectDescription[str]):
         get neither, because Sphinx does not register their targets.
         """
         path = self.options.get("source-file")
-        lines = self.options.get("source-lines")
+        lines = _source_lines(self.options.get("source-lines"))
         page = self.options.get("source-page")
         if not (path and lines and page):
-            return
-        try:
-            start, end = (int(part) for part in lines.split("-"))
-        except ValueError:
-            logger.debug("Ignoring source lines %r of %s", lines, qualified_name)
             return
         domain: CythonDomain = self.env.get_domain("cython")
         domain.note_source(
@@ -503,7 +523,7 @@ class CythonObjectDescription(ObjectDescription[str]):
                 object_type=self.objtype,
                 docname=self.env.current_document.docname,
                 path=path,
-                lines=(start, end),
+                lines=lines,
                 page=page,
                 anchor=anchor,
             )
@@ -1603,6 +1623,18 @@ def _name_span(signature: str, object_type: str, name: str) -> tuple[int, int] |
         "Name %r not found at the end of the %s signature %r", name, object_type, signature
     )
     return None
+
+
+def _source_lines(value: str | None) -> tuple[int, int] | None:
+    """Return the ``(first, last)`` lines of a ``source-lines`` option value."""
+    if not value:
+        return None
+    try:
+        start, end = (int(part) for part in value.split("-"))
+    except ValueError:
+        logger.debug("Ignoring source lines %r", value)
+        return None
+    return start, end
 
 
 def _qualified_name(signature: str, object_type: str) -> str:

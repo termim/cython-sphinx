@@ -33,18 +33,26 @@ class cython_source_anchor(nodes.Element):
     """
 
 
-def source_page_name(path: Path, source_roots: Sequence[Path]) -> str:
-    """Return ``_cython_modules/<path relative to its root>``, with POSIX separators.
-
-    A file outside every source root (an include directory) goes to ``_other/``.
-    """
+def source_relative_name(path: Path, source_roots: Sequence[Path]) -> str | None:
+    """Return the path under the first source root that contains it, in POSIX form."""
     resolved = path.resolve()
     for root in source_roots:
         try:
             relative = resolved.relative_to(root.resolve())
         except ValueError:
             continue
-        return f"{OUTPUT_DIRNAME}/{relative.as_posix()}"
+        return relative.as_posix()
+    return None
+
+
+def source_page_name(path: Path, source_roots: Sequence[Path]) -> str:
+    """Return ``_cython_modules/<path relative to its root>``, with POSIX separators.
+
+    A file outside every source root (an include directory) goes to ``_other/``.
+    """
+    relative = source_relative_name(path, source_roots)
+    if relative is not None:
+        return f"{OUTPUT_DIRNAME}/{relative}"
     logger.debug("%s is outside the Cython source roots; using its file name", path)
     return f"{OUTPUT_DIRNAME}/_other/{path.name}"
 

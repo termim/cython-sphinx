@@ -68,6 +68,7 @@ from cython_sphinx_plugin.sphinx.events import (
     decide_skip,
     process_docstring,
 )
+from cython_sphinx_plugin.sphinx.linkcode import is_linkcode_enabled
 from cython_sphinx_plugin.sphinx.rendering import (
     parse_rst_into,
     DeclarationRenderer,
@@ -474,6 +475,7 @@ class _ParserBackedDirective(SphinxDirective):
             dict(count_declarations(declarations)),
         )
         source_links = get_source_link_settings(app).enabled
+        source_locations = source_links or is_linkcode_enabled(app)
         rendering = Rendering(
             app=app,
             signature_style=signature_style,
@@ -489,7 +491,8 @@ class _ParserBackedDirective(SphinxDirective):
             typehints_target=get_typehints_description_target(app),
             type_aliases=get_type_aliases(app),
             source_links=source_links,
-            source_roots=source_roots(app) if source_links else (),
+            source_locations=source_locations,
+            source_roots=source_roots(app) if source_locations else (),
             type_imports=_type_imports(result, self.module_aliases),
             canonical_prefix=(
                 None
