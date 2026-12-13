@@ -61,6 +61,30 @@ KIND_DIRECTIVES = {
     "ctypedef": "ctypedef",
     "exception": "exception",
 }
+# The py domain object type of a Python-visible object, by cython directive; a
+# function is a method, class method or static method inside a class.
+_PYTHON_TYPES = {
+    "class": "class",
+    "type": "class",
+    "exception": "exception",
+    "property": "property",
+    "field": "attribute",
+    "data": "data",
+    "decorator": "function",
+}
+
+
+def _python_type(declaration: Declaration, directive_name: str) -> str | None:
+    """Return the py domain object type of a Python-visible ``declaration``."""
+    if directive_name != "function":
+        return _PYTHON_TYPES.get(directive_name)
+    if declaration.member_parent is None:
+        return "function"
+    if "staticmethod" in declaration.markers:
+        return "staticmethod"
+    if "classmethod" in declaration.markers:
+        return "classmethod"
+    return "method"
 # autodoc's attributes and properties: a docstring signature line is removed, and
 # only its return annotation is kept (Sphinx 9.3 ``_dynamic/_signatures.py``).
 _ATTRIBUTE_KINDS = frozenset({"field", "property", "enumerator"})
@@ -165,7 +189,9 @@ class DeclarationRenderer:
                 prepared = self._prepare(entry)
                 if prepared is None:
                     continue
-                self._header(declaration, prepared, indent)
+                self._header(
+                    declaration, prepared, indent, python_visible=entry.python_visible
+                )
                 self._body(entry, prepared, indent)
                 render(declaration.qualified_name, indent + "   ")
                 self._generated.append("", str(declaration.source_path), declaration.line)
@@ -424,7 +450,14 @@ class DeclarationRenderer:
             return None
         return self._rendering.target_object_type
 
-    def _header(self, declaration: Declaration, prepared: _Prepared, indent: str) -> None:
+    def _header(
+        self,
+        declaration: Declaration,
+        prepared: _Prepared,
+        indent: str,
+        *,
+        python_visible: bool,
+    ) -> None:
         """Append the domain directive, its signature lines, and its options."""
         source = str(declaration.source_path)
         directive_name = self._target_object_type(declaration) or KIND_DIRECTIVES[
@@ -442,6 +475,12 @@ class DeclarationRenderer:
             source,
             declaration.line,
         )
+        python_type = _python_type(declaration, directive_name) if python_visible else None
+        if python_type is not None:
+            self._generated.append(
+                f"{options}:python-type: {python_type}", source, declaration.line
+            )
+            logger.debug("Python object type of %s: %s", declaration.qualified_name, python_type)
         self._canonical_option(declaration, options)
         self._source_options(declaration, options)
         self._type_options(declaration, prepared, options)

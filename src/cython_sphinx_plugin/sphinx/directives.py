@@ -761,6 +761,12 @@ class AutoCython(_ParserBackedDirective):
         texts = [f".. cython:module:: {result.module_name}", "   :auto:"]
         if result.source_module_name is not None:
             texts.append(f"   :canonical: {result.source_module_name}")
+        if result.sources.pyx_path is not None:
+            texts.append("   :python-type: module")
+        else:
+            logger.debug(
+                "Cython module %s has no .pyx; not a Python module", result.module_name
+            )
         for option in ("synopsis", "platform"):
             if self.options.get(option):
                 texts.append(f"   :{option}: {self.options[option]}")

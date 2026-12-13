@@ -126,13 +126,33 @@ def cython_reference_types(page_html: str) -> set[str]:
     )
 
 
-def read_inventory(path: Path) -> dict[str, str]:
-    """Map object names to `domain:role` from a Sphinx version 2 objects.inv."""
+def _inventory_lines(path: Path) -> list[str]:
+    """Return the object lines of a Sphinx version 2 objects.inv."""
     header_lines = 4
     raw = path.read_bytes().split(b"\n", header_lines)
-    body = zlib.decompress(raw[header_lines]).decode("utf-8")
+    return zlib.decompress(raw[header_lines]).decode("utf-8").splitlines()
+
+
+def read_inventory(path: Path) -> dict[str, str]:
+    """Map object names to `domain:role` from a Sphinx version 2 objects.inv.
+
+    Python domain lines are skipped; use `read_inventory_entries` for them.
+    """
     inventory: dict[str, str] = {}
-    for line in body.splitlines():
+    for line in _inventory_lines(path):
         name, role, *_ = line.split(" ", 2)
+        if role.startswith("py:"):
+            continue
         inventory[name] = role
     return inventory
+
+
+def read_inventory_entries(path: Path) -> dict[tuple[str, str], str]:
+    """Map ``(name, domain:role)`` to the URI of every objects.inv line."""
+    entries: dict[tuple[str, str], str] = {}
+    for line in _inventory_lines(path):
+        name, role, _priority, uri, _display = line.split(" ", 4)
+        if uri.endswith("$"):
+            uri = uri[:-1] + name
+        entries[(name, role)] = uri
+    return entries

@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any, ClassVar
 
 from docutils import nodes
@@ -46,6 +47,15 @@ _MARKER_OPTIONS: tuple[tuple[str, Mapping[str, str]], ...] = (
     ("staticmethod", {"function": "static"}),
 )
 
+# The py domain object types a Cython object can also be registered as.
+PYTHON_OBJECT_TYPES = frozenset(
+    {
+        "function", "method", "classmethod", "staticmethod", "class", "exception",
+        "attribute", "property", "data",
+    }
+)  # fmt: skip
+PYTHON_MODULE_TYPE = "module"
+
 
 @dataclass(frozen=True)
 class CythonObject:
@@ -60,6 +70,8 @@ class CythonObject:
     aliased: bool = False
     # The page whose directive wrote an alias record; None for documented names.
     noted_in: str | None = None
+    # The py domain object type it is also registered as; None for C-only objects.
+    python_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +99,8 @@ class CythonModule:
     deprecated: bool
     # False for the target an autocython or automodule directive emits.
     explicit: bool = True
+    # A Python module (it has a .pyx): also registered in the py domain.
+    python: bool = False
 
     def filled_from(self, other: CythonModule) -> CythonModule:
         """Return this module with its empty index fields filled from ``other``."""
@@ -95,7 +109,29 @@ class CythonModule:
             synopsis=self.synopsis or other.synopsis,
             platform=self.platform or other.platform,
             deprecated=self.deprecated or other.deprecated,
+            python=self.python or other.python,
         )
+
+
+def _python_type_option(
+    options: Mapping[str, Any], allowed: frozenset[str], kind: str, location: Any
+) -> str | None:
+    """Return the ``:python-type:`` value, or None (with a warning) when invalid."""
+    value = (options.get("python-type") or "").strip()
+    if not value:
+        return None
+    if value not in allowed:
+        logger.warning(
+            "Invalid Python object type %r for a Cython %s; it is not registered in "
+            "the Python domain.",
+            value,
+            kind,
+            location=location,
+            type="cython",
+            subtype="python-type",
+        )
+        return None
+    return value
 
 
 class CythonObjectDescription(ObjectDescription[str]):
@@ -125,6 +161,9 @@ class CythonObjectDescription(ObjectDescription[str]):
         "type-imports": directives.unchanged,
         # Text shown after the name, such as ``= 5``, as ``py:attribute`` shows it.
         "annotation": directives.unchanged,
+        # The py domain object type to register this object as too (autocython writes
+        # it for objects Python code can see).
+        "python-type": directives.unchanged,
         # Method kinds and finality, shown before the signature as the Python domain
         # shows them.
         **{name: directives.flag for name, _ in _MARKER_OPTIONS},
@@ -157,6 +196,13 @@ class CythonObjectDescription(ObjectDescription[str]):
         Field("returnvalue", label=_("Returns"), has_arg=False, names=("returns", "return")),
         Field("returntype", label=_("Return type"), has_arg=False, names=("rtype",)),
     ]
+
+    @cached_property
+    def _python_type(self) -> str | None:
+        """The ``:python-type:`` of this directive, checked once."""
+        return _python_type_option(
+            self.options, PYTHON_OBJECT_TYPES, self.objtype, self.get_location()
+        )
 
     def handle_signature(
         self, signature: str, signode: addnodes.desc_signature
@@ -330,6 +376,7 @@ class CythonObjectDescription(ObjectDescription[str]):
             signature,
             anchor,
             signode,
+            python_type=self._python_type,
         )
         self._add_source_anchor(qualified_name, anchor, signode)
         self._note_canonical(domain, qualified_name, signature, anchor, signode)
@@ -393,7 +440,13 @@ class CythonObjectDescription(ObjectDescription[str]):
             )
             alias_signature = canonical
         domain.note_object(
-            canonical, self.objtype, alias_signature, anchor, signode, aliased=True
+            canonical,
+            self.objtype,
+            alias_signature,
+            anchor,
+            signode,
+            aliased=True,
+            python_type=self._python_type,
         )
 
     def _add_source_anchor(
@@ -482,6 +535,9 @@ class CythonModuleDirective(SphinxDirective):
         "canonical": directives.unchanged,
         # Internal: emitted by autocython and automodule; see ``register_module``.
         "auto": directives.flag,
+        # ``module``: also register the module in the py domain (autocython writes it
+        # for modules with a .pyx).
+        "python-type": directives.unchanged,
     }
 
     def run(self) -> list[nodes.Node]:
@@ -493,6 +549,15 @@ class CythonModuleDirective(SphinxDirective):
                 "Invalid Cython module name %r.", name, location=self.get_location()
             )
             return []
+        python = (
+            _python_type_option(
+                self.options,
+                frozenset({PYTHON_MODULE_TYPE}),
+                "module",
+                self.get_location(),
+            )
+            is not None
+        )
         _set_current_module(self.env, name)
         content = self.parse_content_to_nodes(allow_section_headings=True)
         if "no-index" in self.options:
@@ -511,6 +576,7 @@ class CythonModuleDirective(SphinxDirective):
             platform=self.options.get("platform", ""),
             deprecated="deprecated" in self.options,
             explicit="auto" not in self.options,
+            python=python,
         )
         owns = domain.register_module(module, target)
         self._note_canonical(domain, name, target)
@@ -666,12 +732,15 @@ class CythonDomain(Domain):
 
     name = "cython"
     label = "Cython"
-    data_version = 5
+    data_version = 6
     initial_data: ClassVar[dict[str, Any]] = {
         "objects": {},
         "modules": {},
         "module_notes": {},
         "sources": {},
+        # The py domain entries the Python domain bridge wrote; rebuilt by the bridge
+        # in the main process after merging, so never merged or purged here.
+        "python_bridge": {},
     }
     object_types = {
         "module": ObjType("Cython module", "mod"),
@@ -738,6 +807,11 @@ class CythonDomain(Domain):
             return False
         self.sources[key] = record
         return True
+
+    @property
+    def python_bridge(self) -> dict[tuple[str, str], Any]:
+        """The py domain entries the bridge wrote, keyed ``("object" | "module", name)``."""
+        return self.data.setdefault("python_bridge", {})
 
     @property
     def modules(self) -> dict[str, CythonModule]:
@@ -825,8 +899,11 @@ class CythonDomain(Domain):
         *,
         aliased: bool = False,
         docname: str | None = None,
+        python_type: str | None = None,
     ) -> bool:
         """Register a target; return whether it was stored.
+
+        ``python_type`` is the py domain object type the bridge registers it as too.
 
         An alias (``aliased``) points at the object at ``docname`` (by default the
         current page) and ``anchor``. A documented name replaces an alias under the
@@ -842,6 +919,7 @@ class CythonDomain(Domain):
             anchor=anchor,
             aliased=aliased,
             noted_in=current if aliased else None,
+            python_type=python_type,
         )
         existing = self.objects.get(key)
         if existing is not None and _keeps_existing(existing, record):
@@ -1158,7 +1236,22 @@ class CythonDomain(Domain):
         nothing is reported here.
         """
         results: list[tuple[str, nodes.reference]] = []
+        answered = _python_any_answers(env, target, node) if self.python_bridge else {}
         for obj in self._candidates(self.object_types, target):
+            bridged = self.python_bridge.get(("object", obj.qualified_name))
+            if (
+                bridged is not None
+                and answered.get(obj.qualified_name) == bridged
+                and bridged.docname == obj.docname
+                and bridged.node_id == obj.anchor
+            ):
+                # The py domain finds it too; one match keeps ``any`` unambiguous.
+                logger.debug(
+                    "Cython any-reference %r: %s is answered by the py domain",
+                    target,
+                    obj.qualified_name,
+                )
+                continue
             role = self.role_for_objtype(obj.object_type)
             if role is None:
                 logger.debug("Cython %s has no role for the any role", obj.object_type)
@@ -1381,6 +1474,22 @@ def _object_priority(obj: CythonObject) -> int:
 
 def _is_dotted(name: str) -> bool:
     return bool(name) and all(part.isidentifier() for part in name.split("."))
+
+
+def _python_any_answers(
+    env: BuildEnvironment, target: str, node: pending_xref
+) -> dict[str, Any]:
+    """The py domain entries its ``any`` resolution returns for ``target``, by name.
+
+    It searches as ``PythonDomain.resolve_any_xref`` does, and drops aliased entries
+    when several names match; the bridge's entries are aliased.
+    """
+    python = env.get_domain("py")
+    matches = python.find_obj(  # type: ignore[attr-defined]
+        env, node.get("py:module"), node.get("py:class"), target, None, 1
+    )
+    several = len(matches) > 1
+    return {name: entry for name, entry in matches if not (several and entry.aliased)}
 
 
 def register_domain(app: Sphinx) -> None:
