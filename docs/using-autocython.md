@@ -730,7 +730,9 @@ When a name matches several objects, in the `cython` domain or in others, Sphinx
 When source links are on (see [Source Links](configuration.md#source-links)), every
 generated object also gets a `[source]` link to its highlighted source. Objects with
 `:no-index:` get none, because they register no target, and neither do hand-written
-`cython:*` directives, which have no source file.
+`cython:*` directives, which have no source file. With `sphinx.ext.linkcode`, objects
+also link to a hosted repository; see
+[Links to a Hosted Repository](configuration.md#links-to-a-hosted-repository).
 
 ### Python Domain Roles
 

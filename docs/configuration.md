@@ -280,6 +280,48 @@ cython_viewcode = True
 - Nothing is imported or compiled. The pages show the `.pyx` and `.pxd` files that the
   directives already read from `cython_source_roots`.
 
+### Links to a Hosted Repository
+
+Load `sphinx.ext.linkcode` and define `linkcode_resolve` to link each Cython object to
+its source in a hosted repository. It is called with the domain `"cython"` for every
+Cython object. A resolver usually imports the module to find its source, which a compiled
+Cython module does not allow, so the plugin passes the source location in `info`:
+
+| Key           | Value                                                                     |
+| ------------- | ------------------------------------------------------------------------- |
+| `module`      | The current Cython module, as `cython:module` set it                      |
+| `fullname`    | The object's name without the module, for example `Box.area`              |
+| `source_file` | The file under its `cython_source_roots` entry, for example `pkg/geo.pyx` |
+| `source_path` | The absolute path of the file                                             |
+| `lineno`      | The first line of the object's block (decorators, header and body)        |
+| `end_lineno`  | The last line of the block                                                |
+
+A value that is not known is `''`: hand-written `cython:*` directives have no source
+file, so they pass `module` and `fullname` only. A single-object directive such as
+`cython:autofunction:: pkg.geo.norm` on a page without `cython:module` passes `module` as
+`''` and the whole dotted name as `fullname`, as the `py` domain does; build URLs from
+`source_file`, which is the same either way.
+
+```python
+extensions = ["cython_sphinx_plugin", "sphinx.ext.linkcode"]
+
+
+def linkcode_resolve(domain, info):
+    if domain != "cython" or not info["source_file"]:
+        return None
+    return (
+        "https://github.com/<user>/<project>/blob/main/src/"
+        f"{info['source_file']}#L{info['lineno']}-L{info['end_lineno']}"
+    )
+```
+
+- linkcode works with or without `cython_viewcode`. With both on, an object has both
+  `[source]` links; set `cython_viewcode = False` to keep only linkcode's.
+- An object documented under a public module name (`cython_module_aliases`) reports the
+  public `module` and the file it is defined in.
+- A project that registered its own `cython` keys with `add_linkcode_domain` before the
+  plugin loaded keeps them.
+
 ## Events
 
 `cython_autodoc_events = False` stops the `autodoc-process-docstring`,

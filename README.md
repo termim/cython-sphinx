@@ -66,7 +66,8 @@ extension documents that declaration without importing `demo`.
 - Emits autodoc-compatible events, so napoleon and other autodoc docstring, signature,
   and bases handlers apply to Cython declarations.
 - Adds `[source]` links and highlighted source pages, like `sphinx.ext.viewcode`,
-  without importing modules.
+  without importing modules, and passes each object's source file and lines to
+  `sphinx.ext.linkcode`.
 - Tracks parsed sources and cimported `.pxd` files for incremental Sphinx rebuilds.
 - Builds on Read the Docs and other hosted builders without compiling the extension
   modules or installing the C libraries they link against.

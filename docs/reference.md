@@ -223,10 +223,12 @@ JSON, which a transform turns into `:type:`, `:param:` and `:rtype:` fields. The
 `annotation` option of a description directive shows its text after the name, as
 `py:attribute` does; `cython:autodata` and `cython:autoattribute` set it.
 
-When source links are on (`cython_viewcode`), the generated directives also set the
-internal `source-file`, `source-lines` (`<first>-<last>`) and `source-page` options. The
-description records the object's source block and adds a `[source]` link to its
-signature.
+When source links are on (`cython_viewcode`) or `sphinx.ext.linkcode` is loaded, the
+generated directives also set the internal `source-file`, `source-lines`
+(`<first>-<last>`) and `source-name` (the file under its source root) options, and with
+source links on, `source-page`. The description records the object's source block and
+adds a `[source]` link to its signature, and sets the attributes `linkcode_resolve`
+reads (see [Links to a Hosted Repository](configuration.md#links-to-a-hosted-repository)).
 
 Type names in a signature link to the documented types, and a data or field value that is
 one name links to the documented object it names. Two internal options tell the
