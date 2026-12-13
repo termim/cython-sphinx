@@ -732,6 +732,36 @@ generated object also gets a `[source]` link to its highlighted source. Objects 
 `:no-index:` get none, because they register no target, and neither do hand-written
 `cython:*` directives, which have no source file.
 
+### Python Domain Roles
+
+Objects that Python code can see are also registered in Sphinx's Python domain, so the
+`py` roles find them: `:func:`, `:class:`, `:meth:`, `:attr:`, `:data:`, `:mod:`, and
+`:exc:` (the default domain is `py`, so no prefix is needed). They are Python classes,
+`cdef class` types and exceptions, `def` and `cpdef` functions and methods, properties,
+Python data, the `public` and `readonly` attributes of a `cdef class`, and modules with a
+`.pyx` file. Plain `cdef` functions, methods, variables and attributes, and C types with
+their fields and values, stay in the `cython` domain only.
+
+```rst
+See :func:`package.geometry.distance` and :meth:`package.geometry.Shape.area`.
+```
+
+Both entries point at the same target, and `objects.inv` lists both, `cython:*` and
+`py:*`, so other projects can link with either through `intersphinx`. A name the Python
+domain already has, from a `py:*` directive or autodoc, is kept and not replaced. Python
+modules also appear in Sphinx's Python Module Index; set `html_domain_indices` to leave
+it out.
+
+In a docstring of a documented Python module or class, short names resolve as inside
+`py:module` and `py:class`: `:meth:`execute`` in a `Cursor` docstring finds
+`package.Cursor.execute`. The module's name applies to the rest of the page, as after
+`py:module`.
+
+The `any` role finds such an object once, through the Python domain. A short name that
+matches both a public name and its source name (see
+[Public Module Names](#public-module-names)) is ambiguous for `any`, as for Python
+objects with `:canonical:`; use the full name.
+
 ### Links in Signatures
 
 In every `cython:*` signature, generated or hand-written, a type name becomes a link when
@@ -989,7 +1019,8 @@ declaration surface; the two directives may document the same module:
 `.pxd`/`.pyx` sources and never imports the module. The single-object directives are
 separate from autodoc's `autoclass`, `automethod`, and `autofunction`, and can be used on
 the same page. Extensions that handle autodoc's events, such as napoleon, also apply to
-Cython declarations; see [Events and Extensions](events.md).
+Cython declarations; see [Events and Extensions](events.md). Where both document an
+object, `py` roles link to autodoc's entry.
 
 Every key of `autodoc_default_options` also sets the matching Cython default, including
 `ignore-module-all`, `imported-members`, and `no-value`, but only for the directives that

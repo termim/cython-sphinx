@@ -165,16 +165,17 @@ page, as `py:module` does (`autocython` and `cython:automodule` emit it, so they
 `cython:currentmodule` sets the current module alone. The first `cython:module` for a module owns its target; see
 [Using autocython](using-autocython.md) for a module documented more than once.
 
-| Option           | Value | Effect                                                                                                            |
-| ---------------- | ----- | ----------------------------------------------------------------------------------------------------------------- |
-| `synopsis`       | Text  | One-line summary shown in the Cython Module Index                                                                 |
-| `platform`       | Text  | Platforms the module runs on, shown in the index                                                                  |
-| `deprecated`     | Flag  | Mark the module as deprecated in the index                                                                        |
-| `no-index`       | Flag  | Render the content without a target or index entry                                                                |
-| `no-index-entry` | Flag  | Keep the target but add no general index entry                                                                    |
-| `canonical`      | Name  | Another dotted name for the module; it resolves to this target and is not listed in the index                     |
-| `noindex`        | Flag  | Alias of `no-index`                                                                                               |
-| `auto`           | Flag  | Internal, set by `autocython`: a later directive for a module that has a target only fills its empty index fields |
+| Option           | Value    | Effect                                                                                                                            |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `synopsis`       | Text     | One-line summary shown in the Cython Module Index                                                                                 |
+| `platform`       | Text     | Platforms the module runs on, shown in the index                                                                                  |
+| `deprecated`     | Flag     | Mark the module as deprecated in the index                                                                                        |
+| `no-index`       | Flag     | Render the content without a target or index entry                                                                                |
+| `no-index-entry` | Flag     | Keep the target but add no general index entry                                                                                    |
+| `canonical`      | Name     | Another dotted name for the module; it resolves to this target and is not listed in the index                                     |
+| `noindex`        | Flag     | Alias of `no-index`                                                                                                               |
+| `auto`           | Flag     | Internal, set by `autocython`: a later directive for a module that has a target only fills its empty index fields                 |
+| `python-type`    | `module` | Also register the module in the Python domain and make it the current `py` module; `autocython` sets it for modules with a `.pyx` |
 
 Registered modules are listed on the Cython Module Index page, `cython-modindex`
 (reference it with `` :ref:`cython-modindex` `` or add it to a toctree). The page is not
@@ -190,6 +191,13 @@ module. References to that name resolve to the documented object, and a short na
 matches both names is not ambiguous. The canonical name is written to `objects.inv` but
 not to the search index, the general index, or the Cython Module Index. A documented
 object with the same name replaces a canonical name without a warning.
+
+Every directive also accepts `python-type`: the Python domain object type to register
+the object as too, one of `function`, `method`, `classmethod`, `staticmethod`, `class`,
+`exception`, `attribute`, `property`, and `data` (`module` for `cython:module`).
+`autocython` and the single-object directives set it on every object Python code can
+see; a hand-written directive without it stays in the `cython` domain only. See
+[Python Domain Roles](using-autocython.md#python-domain-roles).
 
 These flags show a method's kind or a class's finality before the signature, as the
 Python domain does; `autocython` and the single-object directives set them from the
