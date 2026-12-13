@@ -33,6 +33,7 @@ from cython_sphinx_plugin.services.inheritance import (
 )
 from cython_sphinx_plugin.services.imported_members import imported_declarations
 from cython_sphinx_plugin.services.module_aliases import source_modules
+from cython_sphinx_plugin.services import python_visibility
 from cython_sphinx_plugin.services.source_resolver import (
     ModuleResolution,
     ModuleSources,
@@ -135,6 +136,8 @@ class DocumentationEntry:
     # Where the docstring was written when it is not at the declaration (inherited).
     docstring_path: Path | None = None
     docstring_line: int | None = None
+    # Whether Python code can see it: registered in the py domain too.
+    python_visible: bool = False
 
 
 @dataclass(frozen=True)
@@ -1253,7 +1256,21 @@ def _parsed_documentation(
     parsed: ModuleParseResult,
     selection: _Selection,
 ) -> CythonDocumentation:
-    kept = rendered_entries(selection.entries, lambda entry: entry.default_skip)
+    c_types = _c_type_names(parsed.declarations)
+    entries = tuple(
+        replace(
+            entry,
+            python_visible=python_visibility.is_python_visible(entry.declaration, c_types),
+        )
+        for entry in selection.entries
+    )
+    logger.debug(
+        "Python-visible entries of %s: %d of %d",
+        module_name,
+        sum(entry.python_visible for entry in entries),
+        len(entries),
+    )
+    kept = rendered_entries(entries, lambda entry: entry.default_skip)
     declarations = tuple(entry.declaration for entry in kept)
     source_files = tuple(sorted({*parsed.source_files, *selection.extra_source_files}))
     return CythonDocumentation(
@@ -1265,7 +1282,7 @@ def _parsed_documentation(
         unmatched_members=selection.unmatched_members,
         issues=(*resolution.issues, *parsed.diagnostics, *selection.issues),
         raw_diagnostics=parsed.raw_diagnostics,
-        entries=selection.entries,
+        entries=entries,
         module_docstring=parsed.module_docstring,
         module_docstring_path=parsed.module_docstring_path,
         module_docstring_line=parsed.module_docstring_line,
