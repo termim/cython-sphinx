@@ -55,6 +55,8 @@ PYTHON_OBJECT_TYPES = frozenset(
     }
 )  # fmt: skip
 PYTHON_MODULE_TYPE = "module"
+# Python object types whose content is a ``py:class`` context, as for ``py:class``.
+_PYTHON_CLASS_TYPES = frozenset({"class", "exception"})
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,33 @@ class CythonObjectDescription(ObjectDescription[str]):
         return _python_type_option(
             self.options, PYTHON_OBJECT_TYPES, self.objtype, self.get_location()
         )
+
+    def before_content(self) -> None:
+        """Make short ``py`` roles in a Python class's content find its members."""
+        super().before_content()
+        if self._python_type not in _PYTHON_CLASS_TYPES or not self.names:
+            return
+        name = self.names[-1]
+        module = self.env.ref_context.get("py:module")
+        relative = (
+            name[len(module) + 1 :] if module and name.startswith(f"{module}.") else name
+        )
+        classes = self.env.ref_context.setdefault("py:classes", [])
+        classes.append(self.env.ref_context.get("py:class"))
+        self.env.ref_context["py:class"] = relative
+        logger.debug("Python class context of %s: %s", name, relative)
+
+    def after_content(self) -> None:
+        """Restore the ``py:class`` context that ``before_content`` replaced."""
+        super().after_content()
+        if self._python_type not in _PYTHON_CLASS_TYPES or not self.names:
+            return
+        classes = self.env.ref_context.setdefault("py:classes", [])
+        previous = classes.pop() if classes else None
+        if previous is None:
+            self.env.ref_context.pop("py:class", None)
+        else:
+            self.env.ref_context["py:class"] = previous
 
     def handle_signature(
         self, signature: str, signode: addnodes.desc_signature
@@ -559,6 +588,14 @@ class CythonModuleDirective(SphinxDirective):
             is not None
         )
         _set_current_module(self.env, name)
+        if python:
+            # As ``py:module``: short ``py`` roles on the rest of the page find it.
+            self.env.ref_context["py:module"] = name
+            logger.debug(
+                "Current Python module in %s is %s",
+                self.env.current_document.docname,
+                name,
+            )
         content = self.parse_content_to_nodes(allow_section_headings=True)
         if "no-index" in self.options:
             logger.debug("Cython module %s is not indexed (no-index)", name)
